@@ -1,0 +1,45 @@
+{
+  "id": "FEAT-001",
+  "type": "feat",
+  "description": "Create the full diploma thesis document (70+ pages, 2500+ lines) in Uzbek on 'Avtanom va qo'lda boshqariluvchi manipulyator robot konstruksiyasini ishlab chiqish'. Must include 5 chapters with Raspberry Pi + Arduino architecture, ROS, State Machine, FEA analysis, PID tables, and code samples. Annotations in 3 languages.",
+  "status": "in_progress",
+  "steps": [
+    "REWRITE file DIPLOM_ISHI.md in /projects/sandbox/diplom-ishi/ from scratch with ALL content below",
+    "Muqova (title page) - university, student, supervisor placeholders",
+    "Annotatsiya - in Uzbek, Russian, AND English (3 separate annotation sections)",
+    "Mundarija - table of contents listing all 5 chapters and subsections",
+    "KIRISH (Introduction, 6+ pages) - dolzarbligi, maqsad va vazifalar, ob'ekt va predmet, ilmiy yangilik, amaliy ahamiyat",
+    "I BOB - Adabiyotlar sharhi: manipulyator tasnifi (SCARA, Cartesian, Articulated, Delta), kinematika asoslari, Denavit-Hartenberg parametrlari, taqqoslash jadvallari (minimum 3 jadval)",
+    "II BOB - Mexanik konstruksiya: kinematik sxema, Denavit-Hartenberg jadvali, FEA (Finite Element Analysis) tahlili, materiallar tanlash (alyuminiy, PLA), bo'g'inlar dizayni, 3D modellashtirish",
+    "III BOB - Elektron tizim: Raspberry Pi 4 + Arduino Mega arxitekturasi, sensorlar (encoder, force sensor, limit switch, IMU), motor drayverlar, quvvat tizimi, PCB dizayni",
+    "IV BOB - ROS (Robot Operating System) dasturiy ta'minot: node-lar arxitekturasi, avtanom rejim (trajectory planning, inverse kinematics), qo'lda rejim (joystick/GUI), State Machine (IDLE, MANUAL, AUTO, ERROR, CALIBRATION holatlari), PID boshqaruv",
+    "V BOB - Sinov natijalari: prototip, aniqlik o'lchovlari, tezlik, energiya iste'moli, xatolar tahlili, takroriylik, jadvallar va grafiklar (kamida 5 jadval)",
+    "XULOSA (Conclusion, 3-4 pages) - asosiy natijalar, xulosalar, takliflar",
+    "FOYDALANILGAN ADABIYOTLAR RO'YXATI - 35+ entries (o'zbek, rus, ingliz manbalar, ilmiy jurnallar, kitoblar, konferensiyalar)",
+    "ILOVALAR: A-ilova - PID parametrlar jadvali, B-ilova - Arduino/C++ va Python ROS kod namunalari (200+ qator kod), C-ilova - texnik xususiyatlar jadvali, D-ilova - elektr sxema tavsifi",
+    "Total document must be 2500+ lines of markdown"
+  ],
+  "acceptance_criteria": [
+    "File DIPLOM_ISHI.md exists in /projects/sandbox/diplom-ishi/",
+    "Document is in Uzbek language (Latin script) with annotations also in Russian and English",
+    "Document contains 5 bob (chapters), Kirish, Xulosa, Adabiyotlar, Ilovalar",
+    "Document is 2500+ lines of content (representing 70+ pages)",
+    "Contains Raspberry Pi + Arduino architecture description",
+    "Contains ROS dasturiy ta'minot bo'limi",
+    "Contains State Machine diagram/description",
+    "Contains FEA tahlili",
+    "Contains PID parametrlar jadvali",
+    "Contains code samples (Arduino C++ and Python ROS)",
+    "Contains at least 10 tables total across all chapters",
+    "References list contains 35+ entries",
+    "Academic/scientific writing style throughout"
+  ],
+  "verification": [
+    "Check file exists: ls -la /projects/sandbox/diplom-ishi/DIPLOM_ISHI.md",
+    "Check line count exceeds 2500: wc -l /projects/sandbox/diplom-ishi/DIPLOM_ISHI.md",
+    "Verify 5 chapters exist: grep -c 'BOB' /projects/sandbox/diplom-ishi/DIPLOM_ISHI.md",
+    "Verify annotations in 3 languages: grep -c 'ANNOTATSIYA\\|АННОТАЦИЯ\\|ANNOTATION' /projects/sandbox/diplom-ishi/DIPLOM_ISHI.md"
+  ],
+  "blocked_reason": null,
+  "findings": "Previous attempt created only 177 lines covering title page, TOC, and introduction. Need complete rewrite with all content."
+}

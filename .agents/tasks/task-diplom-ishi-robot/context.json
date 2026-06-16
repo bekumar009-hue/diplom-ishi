@@ -1,0 +1,16 @@
+{
+  "project_type": "Academic thesis document (Markdown)",
+  "language": "Uzbek (content), Markdown (format)",
+  "build_system": "None - pure text/markdown content",
+  "test_framework": "None",
+  "build_command": "N/A",
+  "test_command": "N/A",
+  "verification_instructions": "Verify the document is well-structured, contains all required sections (kirish, boblar, xulosa, adabiyotlar, ilovalar), is in Uzbek, and exceeds 60 pages worth of content",
+  "snapshot_or_generated_files": null,
+  "setup_instructions": "N/A - content creation only",
+  "environment_constraints": "Network available for git push. Use GitHub power for PR creation.",
+  "contribution_requirements": "Create on a new branch, push, create PR",
+  "key_patterns": "Repository contains unrelated content files. New thesis should be a standalone .md file.",
+  "relevant_files": ["DIPLOM_ISHI.md (to be created)"],
+  "directory_structure": "Root of repo: /projects/sandbox/diplom-ishi/"
+}

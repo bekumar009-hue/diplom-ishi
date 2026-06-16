@@ -1,0 +1,7 @@
+{
+  "task_id": "task-diplom-ishi-robot",
+  "task_description": "Create a 60+ page diploma thesis in Uzbek on 'Avtanom va qo'lda boshqariluvchi manipulyator robot konstruksiyasini ishlab chiqish' (Development of autonomous and manually controlled manipulator robot construction). Academic format with introduction, 4 chapters, conclusion, references, and appendices. Field: robotics/mechatronics.",
+  "status": "in_progress",
+  "feature_order": ["FEAT-001", "FEAT-002"],
+  "blocked_reason": null
+}
