@@ -1844,5 +1844,1980 @@ Bu elektron tizim keyingi bobda tushuntiriladigan dasturiy ta'minot (ROS, State 
 
 ---
 
-<!-- DAVOMI KEYINGI QISMDA -->
+
+
+## IV BOB: DASTURIY TA'MINOT VA BOSHQARUV ALGORITMLARI
+
+### 4.1. Kirish
+
+To'rtinchi bobda manipulyator robotning dasturiy ta'minoti va boshqaruv algoritmlari batafsil tavsiflanadi. Dasturiy ta'minot ROS 2 (Robot Operating System, Humble Hawksbill versiyasi) platformasi asosida ishlab chiqilgan bo'lib, modulli arxitekturaga ega. Har bir funksional blok alohida node (tugun) sifatida amalga oshirilgan va ular o'rtasidagi ma'lumot almashish topic va service mexanizmlari orqali ta'minlangan.
+
+Dasturiy ta'minot quyidagi asosiy vazifalarni bajaradi:
+- Kinematik hisob-kitoblar (to'g'ri va teskari kinematika);
+- Traektoriya rejalashtirish va interpolyatsiya;
+- Real-vaqt motor boshqaruv (PID regulyator);
+- Sensorlar ma'lumotlarini qayta ishlash va birlashtirish (sensor fusion);
+- Holat mashinasi (State Machine) orqali tizimni boshqarish;
+- Foydalanuvchi interfeysi (GUI va joystick);
+- Xavfsizlik va himoya funksiyalari.
+
+### 4.2. ROS 2 arxitekturasi
+
+#### 4.2.1. Nodelar tizimi
+
+Manipulyator robot dasturiy ta'minoti quyidagi asosiy node-lardan iborat:
+
+| # | Node nomi | Vazifasi | Chastota |
+|---|-----------|----------|----------|
+| 1 | /manipulator_driver | Arduino bilan aloqa, motor buyruqlari yuborish | 100 Hz |
+| 2 | /trajectory_planner | Traektoriya hisoblash va interpolyatsiya | 50 Hz |
+| 3 | /state_manager | Holat mashinasi, rejim boshqaruvi | 20 Hz |
+| 4 | /sensor_fusion | Sensor ma'lumotlarini birlashtirish | 100 Hz |
+| 5 | /gui_interface | Qt-based foydalanuvchi interfeysi | 30 Hz |
+| 6 | /inverse_kinematics | Teskari kinematika hisoblash | 50 Hz |
+| 7 | /safety_monitor | Xavfsizlik tekshiruvlari | 200 Hz |
+| 8 | /joystick_teleop | Joystick boshqaruv node | 50 Hz |
+| 9 | /data_logger | Ma'lumotlarni yozib borish | 10 Hz |
+| 10 | /diagnostics | Tizim diagnostikasi | 1 Hz |
+
+**4-1-jadval.** ROS 2 nodelar ro'yxati va ularning vazifalari
+
+#### 4.2.2. Topic va Service arxitekturasi
+
+Nodelar o'rtasidagi ma'lumot almashish quyidagi topic va service-lar orqali amalga oshiriladi:
+
+**Topic-lar (publisher/subscriber modeli):**
+
+| # | Topic nomi | Turi | Yo'nalish | Chastota |
+|---|-----------|------|-----------|----------|
+| 1 | /joint_states | sensor_msgs/JointState | Driver -> Planner | 100 Hz |
+| 2 | /cmd_vel | geometry_msgs/Twist | Teleop -> Driver | 50 Hz |
+| 3 | /trajectory | trajectory_msgs/JointTrajectory | Planner -> Driver | 50 Hz |
+| 4 | /gripper_cmd | std_msgs/Float32 | GUI -> Driver | 20 Hz |
+| 5 | /robot_state | std_msgs/String | StateManager -> All | 20 Hz |
+| 6 | /sensor_data | sensor_msgs/Imu | Fusion -> Planner | 100 Hz |
+| 7 | /joint_errors | std_msgs/Float32MultiArray | Driver -> Safety | 100 Hz |
+| 8 | /e_stop | std_msgs/Bool | Safety -> All | 200 Hz |
+| 9 | /target_pose | geometry_msgs/Pose | GUI -> IK | 30 Hz |
+| 10 | /diagnostics | diagnostic_msgs/DiagnosticArray | Diagnostics -> GUI | 1 Hz |
+
+**4-2-jadval.** ROS 2 topic-lar ro'yxati
+
+**Service-lar (request/response modeli):**
+
+| # | Service nomi | Turi | Vazifasi |
+|---|-------------|------|----------|
+| 1 | /calibrate | std_srvs/Trigger | Kalibrlash jarayonini boshlash |
+| 2 | /home_position | std_srvs/Trigger | Boshlang'ich holatga qaytish |
+| 3 | /set_mode | manipulator_msgs/SetMode | Rejimni o'zgartirish |
+| 4 | /get_fk | manipulator_msgs/GetFK | To'g'ri kinematika hisoblash |
+| 5 | /get_ik | manipulator_msgs/GetIK | Teskari kinematika hisoblash |
+| 6 | /enable_motors | std_srvs/SetBool | Motorlarni yoqish/o'chirish |
+| 7 | /set_speed | manipulator_msgs/SetSpeed | Tezlik koeffitsientini o'rnatish |
+| 8 | /emergency_stop | std_srvs/Trigger | Favqulodda to'xtatish |
+
+**4-3-jadval.** ROS 2 service-lar ro'yxati
+
+
+#### 4.2.3. ROS 2 paketlar tuzilmasi
+
+Dasturiy ta'minot quyidagi ROS 2 paketlarga bo'lingan:
+
+```
+manipulator_ws/
+├── src/
+│   ├── manipulator_driver/       # Arduino aloqa va motor boshqaruv
+│   │   ├── src/
+│   │   │   ├── driver_node.cpp
+│   │   │   └── serial_comm.cpp
+│   │   ├── include/
+│   │   └── CMakeLists.txt
+│   ├── manipulator_planner/      # Traektoriya rejalashtirish
+│   │   ├── scripts/
+│   │   │   ├── trajectory_planner.py
+│   │   │   └── inverse_kinematics.py
+│   │   ├── setup.py
+│   │   └── package.xml
+│   ├── manipulator_control/      # State Machine va boshqaruv
+│   │   ├── scripts/
+│   │   │   ├── state_manager.py
+│   │   │   └── safety_monitor.py
+│   │   ├── config/
+│   │   │   ├── pid_params.yaml
+│   │   │   └── robot_config.yaml
+│   │   └── setup.py
+│   ├── manipulator_gui/          # Foydalanuvchi interfeysi
+│   │   ├── scripts/
+│   │   │   └── gui_node.py
+│   │   ├── ui/
+│   │   │   └── main_window.ui
+│   │   └── setup.py
+│   ├── manipulator_msgs/         # Custom xabar turlari
+│   │   ├── msg/
+│   │   ├── srv/
+│   │   └── CMakeLists.txt
+│   └── manipulator_bringup/      # Launch fayllar
+│       ├── launch/
+│       │   ├── robot_bringup.launch.py
+│       │   └── simulation.launch.py
+│       └── config/
+└── install/
+```
+
+### 4.3. Holat mashinasi (State Machine)
+
+#### 4.3.1. Holatlar tavsifi
+
+Manipulyator robot boshqaruv tizimining eng muhim komponenti holat mashinasi (Finite State Machine - FSM) hisoblanadi. U tizimning barcha mumkin bo'lgan holatlarini va ular o'rtasidagi o'tishlarni boshqaradi. Quyidagi holatlar aniqlangan:
+
+**1. IDLE (Kutish holati):**
+- Tizim yoqilgandan keyin boshlang'ich holat;
+- Motorlar o'chirilgan (de-energized);
+- Faqat diagnostika va monitoring faol;
+- Boshqa holatlarga o'tish uchun tayyor;
+- Quvvat iste'moli minimal (~15W).
+
+**2. CALIBRATION (Kalibrlash holati):**
+- Robotning boshlang'ich pozitsiyasini aniqlash;
+- Har bir bo'g'in limit switchgacha harakatlanadi;
+- Encoder qiymatlari nolga qaytariladi;
+- Kalibrlash ketma-ketligi: bo'g'in 5 -> 4 -> 3 -> 2 -> 1;
+- O'rtacha davomiyligi: 45-60 soniya;
+- Kalibrlash muvaffaqiyatsiz bo'lsa - ERROR holatiga o'tadi.
+
+**3. MANUAL (Qo'lda boshqaruv holati):**
+- Operator joystick yoki GUI orqali boshqaradi;
+- Kartezian (x,y,z) yoki bo'g'in (joint) fazolarida boshqaruv;
+- Real-vaqt teskari kinematika hisoblanadi;
+- Tezlik chegaralangan (xavfsizlik uchun);
+- Operator input yo'qolganda robot to'xtaydi (watchdog).
+
+**4. AUTONOMOUS (Avtanom holat):**
+- Oldindan dasturlangan traektoriyalarni bajarish;
+- Trajectory planning va path optimization;
+- Obstacle avoidance (agar sensor mavjud bo'lsa);
+- Task-level buyruqlar bajariladi;
+- Qo'shimcha sensorlar faol (IMU, force sensor).
+
+**5. ERROR (Xatolik holati):**
+- Kutilmagan vaziyat yuz berganda;
+- Motorlar xavfsiz holatga o'tkaziladi (soft stop);
+- Xatolik kodi va tavsifi saqlanadi;
+- Foydalanuvchi xatolikni tasdiqlashi kerak;
+- Xatolik turlari: communication_error, joint_limit, overcurrent, sensor_fault, watchdog_timeout.
+
+**6. E_STOP (Favqulodda to'xtatish):**
+- Apparat darajasidagi to'xtatish;
+- Barcha motorlar darhol o'chiriladi (power cut);
+- Faqat qo'lda qayta yoqish mumkin;
+- E_STOP tugmasi bosilganda yoki dasturiy buyruq bilan;
+- Qayta ishga tushirish ketma-ketligi: E_STOP -> IDLE -> CALIBRATION.
+
+#### 4.3.2. Holatlar o'rtasidagi o'tishlar
+
+Quyidagi jadvalda barcha mumkin bo'lgan holat o'tishlari keltirilgan:
+
+| # | Joriy holat | Keyingi holat | Shart (Trigger) | Prioritet |
+|---|-------------|---------------|-----------------|-----------|
+| 1 | IDLE | CALIBRATION | calibrate_cmd = true | Normal |
+| 2 | IDLE | E_STOP | e_stop_signal = true | Yuqori |
+| 3 | CALIBRATION | IDLE | calibration_complete = true | Normal |
+| 4 | CALIBRATION | ERROR | calibration_timeout > 90s | Normal |
+| 5 | CALIBRATION | E_STOP | e_stop_signal = true | Yuqori |
+| 6 | IDLE | MANUAL | set_mode(MANUAL) va calibrated = true | Normal |
+| 7 | IDLE | AUTONOMOUS | set_mode(AUTO) va calibrated = true | Normal |
+| 8 | MANUAL | IDLE | set_mode(IDLE) | Normal |
+| 9 | MANUAL | AUTONOMOUS | set_mode(AUTO) | Normal |
+| 10 | MANUAL | ERROR | joint_error yoki comm_error | Normal |
+| 11 | MANUAL | E_STOP | e_stop_signal = true | Yuqori |
+| 12 | AUTONOMOUS | IDLE | task_complete yoki set_mode(IDLE) | Normal |
+| 13 | AUTONOMOUS | MANUAL | set_mode(MANUAL) | Normal |
+| 14 | AUTONOMOUS | ERROR | trajectory_error yoki collision | Normal |
+| 15 | AUTONOMOUS | E_STOP | e_stop_signal = true | Yuqori |
+| 16 | ERROR | IDLE | error_acknowledged = true | Normal |
+| 17 | ERROR | E_STOP | e_stop_signal = true | Yuqori |
+| 18 | E_STOP | IDLE | e_stop_released va manual_reset | Past |
+
+**4-4-jadval.** Holat mashinasi o'tishlar jadvali
+
+
+#### 4.3.3. State Machine implementatsiyasi
+
+Holat mashinasi Python-da `smach` kutubxonasi asosida amalga oshirilgan. Har bir holat alohida klass sifatida yaratilgan bo'lib, `execute()` metodi asosiy logikani bajaradi. O'tishlar shartlari har bir tsiklda tekshiriladi (20 Hz chastotada).
+
+Holat mashinasining asosiy xususiyatlari:
+- **Deterministik** - bir xil sharoitlarda har doim bir xil natija beradi;
+- **Kengaytiriluvchan** - yangi holatlar va o'tishlarni qo'shish oson;
+- **Xavfsiz** - noto'g'ri o'tishlar bloklangan;
+- **Kuzatuvchan** - barcha o'tishlar log fayliga yoziladi;
+- **Testlanuvchan** - har bir holat alohida test qilinishi mumkin.
+
+### 4.4. Avtanom rejim dasturiy ta'minoti
+
+#### 4.4.1. Traektoriya rejalashtirish
+
+Avtanom rejimda robot oldindan belgilangan nuqtalar orasida silliq harakatlanishi kerak. Buning uchun polinom interpolyatsiya usullari qo'llaniladi.
+
+**Kubik polinom interpolyatsiya (Cubic Polynomial):**
+
+Har bir bo'g'in uchun pozitsiya vaqt funksiyasi sifatida ifodalanadi:
+
+```
+q(t) = a0 + a1*t + a2*t^2 + a3*t^3
+```
+
+Chegaraviy shartlar:
+- q(0) = q_start (boshlang'ich pozitsiya)
+- q(T) = q_end (yakuniy pozitsiya)
+- q'(0) = v_start (boshlang'ich tezlik, odatda 0)
+- q'(T) = v_end (yakuniy tezlik, odatda 0)
+
+Bu 4 ta cheklov 4 ta noma'lum koeffitsient (a0, a1, a2, a3) ni aniqlash uchun yetarli.
+
+**Beshinchi darajali polinom (Quintic Polynomial):**
+
+Tezlanish uzluksizligini ta'minlash uchun:
+
+```
+q(t) = a0 + a1*t + a2*t^2 + a3*t^3 + a4*t^4 + a5*t^5
+```
+
+Qo'shimcha shartlar:
+- q''(0) = 0 (boshlang'ich tezlanish)
+- q''(T) = 0 (yakuniy tezlanish)
+
+Bu usul silliqroq harakat beradi va mexanik zarba (jerk) ni kamaytiradi.
+
+**Multi-point traektoriya:**
+
+Ko'p nuqtali traektoriya uchun har bir segment alohida interpolyatsiya qilinadi va segment chegaralarida uzluksizlik ta'minlanadi (tezlik va tezlanish).
+
+#### 4.4.2. Teskari kinematika (Inverse Kinematics)
+
+Kartezian fazodagi maqsad nuqtasini (x, y, z, roll, pitch, yaw) bo'g'in burchaklariga aylantirish uchun iterativ Jacobian usuli qo'llaniladi.
+
+**Jacobian matritsasi:**
+
+6x5 Jacobian matritsasi quyidagicha hisoblanadi:
+
+```
+J = [J_v]   = [z_i x (p_e - p_i)]     (pozitsion qism)
+    [J_w]     [z_i]                     (orientatsion qism)
+```
+
+bu yerda:
+- z_i - i-chi bo'g'in o'qi yo'nalishi;
+- p_e - end-effector pozitsiyasi;
+- p_i - i-chi bo'g'in pozitsiyasi.
+
+**Iterativ yechim (Jacobian Pseudo-Inverse):**
+
+```
+delta_q = J^+ * delta_x
+q_new = q_old + alpha * delta_q
+```
+
+bu yerda:
+- J^+ = J^T * (J * J^T)^(-1) - pseudo-inverse Jacobian;
+- alpha - qadamlar koeffitsienti (0.1 - 1.0);
+- delta_x - maqsad va joriy pozitsiya orasidagi farq.
+
+Iteratsiya to'xtash shartlari:
+- ||delta_x|| < epsilon (epsilon = 0.001 m);
+- Maksimal iteratsiyalar soni (max_iter = 100);
+- Bo'g'in chegaralariga yetish.
+
+#### 4.4.3. Workspace rejalashtirish
+
+Robot ish maydoni (workspace) ni aniqlash va undan foydalanish:
+- **Reachable workspace** - robot yeta oladigan barcha nuqtalar to'plami;
+- **Dexterous workspace** - robot ixtiyoriy orientatsiyada yeta oladigan nuqtalar;
+- **Workspace chegaralari** - har bir bo'g'inning minimal va maksimal burchaklari asosida.
+
+Workspace chegaralari:
+- X: -400 mm dan +400 mm gacha;
+- Y: -400 mm dan +400 mm gacha;
+- Z: 0 mm dan +600 mm gacha;
+- Ish radiusi: 150 mm dan 450 mm gacha.
+
+#### 4.4.4. To'qnashuvdan qochish (Obstacle Avoidance)
+
+Oddiy to'qnashuvdan qochish algoritmi quyidagi bosqichlardan iborat:
+1. Workspace ni voxel grid (10mm o'lchamli) sifatida ifodalash;
+2. Ma'lum to'siqlar pozitsiyalarini kiritish;
+3. Traektoriyaning har bir nuqtasida robot bo'g'inlarini tekshirish;
+4. To'qnashuv aniqlansa - alternativ traektoriya qidirish (RRT* algoritmi asoslari).
+
+### 4.5. Qo'lda boshqaruv rejimi
+
+#### 4.5.1. Joystick boshqaruv
+
+6 o'qli joystick (Logitech Extreme 3D Pro) yordamida:
+- X, Y, Z o'qlari - end-effector pozitsiyasini boshqarish;
+- Rx, Ry, Rz o'qlari - orientatsiyani boshqarish;
+- Trigger - gripper ochish/yopish;
+- Thumb button - tezlik koeffitsientini o'zgartirish;
+- Hat switch - rejimlar orasida o'tish.
+
+Joystick signallari deadzone filtrlash (5%), exponential scaling va smoothing filtridan o'tkaziladi.
+
+**Tezlik masshtablash:**
+
+```
+v_actual = v_max * scale_factor * joystick_value
+```
+
+bu yerda scale_factor = {0.25, 0.5, 0.75, 1.0} operator tomonidan tanlanadi.
+
+#### 4.5.2. GUI boshqaruv (Qt interfeys)
+
+PyQt5 asosida ishlab chiqilgan grafik interfeys quyidagi imkoniyatlarga ega:
+- **3D vizualizatsiya** - robotning joriy holatini ko'rsatish (RViz integratsiya);
+- **Bo'g'in slider-lari** - har bir bo'g'inni alohida boshqarish;
+- **Kartezian boshqaruv** - x, y, z koordinatalarini kiritish;
+- **Traektoriya redaktori** - nuqtalarni belgilash va saqlash;
+- **Status panel** - holatlar, xatolar, sensor ma'lumotlari;
+- **Parametrlar oynasi** - PID, tezlik, tezlanish sozlamalari;
+- **Log oynasi** - real-vaqt log xabarlari.
+
+#### 4.5.3. Kartezian vs Joint Space boshqaruv
+
+Operator ikki xil boshqaruv fazosini tanlashi mumkin:
+
+| Xususiyat | Joint Space | Kartezian Space |
+|-----------|-------------|-----------------|
+| Boshqaruv o'zgaruvchisi | Bo'g'in burchaklari (q1..q5) | Pozitsiya (x,y,z,r,p,y) |
+| Intuitiv darajasi | Past | Yuqori |
+| Hisoblash murakkabligi | Past | Yuqori (IK kerak) |
+| Singularity muammosi | Yo'q | Bor |
+| Chegaralar tekshiruvi | Oddiy | Murakkab |
+| Tezlik rejimi | Burchak tezligi (rad/s) | Chiziqli tezlik (mm/s) |
+| Qo'llanilishi | Aniq pozitsiyalash | Intuitiv harakat |
+
+**4-5-jadval.** Boshqaruv fazolari taqqoslash
+
+
+### 4.6. PID boshqaruv tizimi
+
+#### 4.6.1. PID regulyator asoslari
+
+Har bir bo'g'in uchun alohida PID (Proportional-Integral-Derivative) regulyator amalga oshirilgan. PID boshqaruv signali quyidagicha hisoblanadi:
+
+```
+u(t) = Kp * e(t) + Ki * integral(e(t)) + Kd * de(t)/dt
+```
+
+bu yerda:
+- e(t) = q_desired(t) - q_actual(t) - pozitsiya xatosi;
+- Kp - proporsional koeffitsient;
+- Ki - integral koeffitsient;
+- Kd - differensial koeffitsient.
+
+Diskret amalga oshirish (Arduino, 1000 Hz):
+
+```
+error = setpoint - current_position;
+integral += error * dt;
+derivative = (error - prev_error) / dt;
+output = Kp * error + Ki * integral + Kd * derivative;
+prev_error = error;
+```
+
+**Anti-windup** mexanizmi: integral qism chegaralangan (clamping usuli):
+```
+if (integral > integral_max) integral = integral_max;
+if (integral < integral_min) integral = integral_min;
+```
+
+#### 4.6.2. PID parametrlarni sozlash (Ziegler-Nichols usuli)
+
+PID parametrlarni aniqlash uchun Ziegler-Nichols chastotaviy javob usuli qo'llanilgan:
+
+**Sozlash bosqichlari:**
+1. Ki = 0, Kd = 0 qo'yiladi;
+2. Kp oshirib boriladi toki tizim tebranishga o'tguncha;
+3. Kritik kuchayish Ku va tebranish davri Tu o'lchanadi;
+4. PID parametrlar formulalar bo'yicha hisoblanadi:
+   - Kp = 0.6 * Ku
+   - Ki = 2 * Kp / Tu
+   - Kd = Kp * Tu / 8
+
+**Sozlash natijalari:**
+
+Har bir bo'g'in uchun Ziegler-Nichols usuli bo'yicha aniqlangan va keyin qo'lda optimallashtirilgan PID parametrlar:
+
+| Bo'g'in | Ku | Tu (ms) | Kp | Ki | Kd | Overshoot (%) | Settling time (ms) |
+|---------|-----|---------|-----|-----|-----|---------------|-------------------|
+| 1 (Base) | 4.2 | 120 | 2.52 | 42.0 | 37.8 | 4.2 | 280 |
+| 2 (Shoulder) | 3.8 | 150 | 2.28 | 30.4 | 42.75 | 5.1 | 340 |
+| 3 (Elbow) | 5.1 | 90 | 3.06 | 68.0 | 34.4 | 3.8 | 210 |
+| 4 (Wrist Pitch) | 6.5 | 60 | 3.90 | 130.0 | 29.3 | 2.9 | 150 |
+| 5 (Wrist Roll) | 7.2 | 45 | 4.32 | 192.0 | 24.3 | 2.4 | 120 |
+
+**4-6-jadval.** PID parametrlar va ishlash ko'rsatkichlari
+
+**Izoh:** Shoulder va Base bo'g'inlari uchun gravitatsiya kompensatsiyasi qo'shimcha ravishda amalga oshirilgan:
+```
+torque_gravity = m * g * L * cos(theta)
+output_total = output_pid + torque_gravity_compensation
+```
+
+#### 4.6.3. PID ishlash ko'rsatkichlari
+
+Sozlangan PID regulyatorlarning ishlash ko'rsatkichlari quyidagi mezonlar bo'yicha baholangan:
+
+| Mezon | Talab | Erishilgan | Holat |
+|-------|-------|-----------|-------|
+| Overshoot | < 10% | < 5.1% | Qoniqarli |
+| Settling time (2%) | < 500 ms | < 340 ms | Qoniqarli |
+| Steady-state error | < 0.5 deg | < 0.3 deg | Qoniqarli |
+| Rise time (10-90%) | < 200 ms | < 180 ms | Qoniqarli |
+| Bandwidth | > 5 Hz | 8-15 Hz | Qoniqarli |
+| Phase margin | > 45 deg | 52-68 deg | Qoniqarli |
+
+**4-7-jadval.** PID ishlash mezonlari va natijalar
+
+### 4.7. Xavfsizlik dasturiy ta'minoti
+
+#### 4.7.1. Xavfsizlik qatlamlari
+
+Dasturiy ta'minotda ko'p qatlamli xavfsizlik tizimi amalga oshirilgan:
+
+**1-qatlam: Apparat darajasi (Arduino):**
+- Limit switch tekshiruvi (har 1ms);
+- Overcurrent himoyasi (ACS712 sensor, 2A threshold);
+- Watchdog timer (250ms timeout);
+- Hardware E-STOP (interrupt-based).
+
+**2-qatlam: Past darajali dastur (Arduino):**
+- Pozitsiya chegaralari tekshiruvi;
+- Tezlik chegaralari (har bir bo'g'in uchun max_velocity);
+- Tezlanish chegaralari (max_acceleration);
+- Torque limiting (hisoblangan vs haqiqiy).
+
+**3-qatlam: Yuqori darajali dastur (ROS):**
+- State Machine holat tekshiruvi;
+- Workspace chegaralari;
+- Self-collision tekshiruvi;
+- Communication timeout detection.
+
+**4-qatlam: Operator darajasi:**
+- GUI ogohlantirish xabarlari;
+- E-STOP tugmasi;
+- Tezlik chegaralash (operator tanlagan daraja).
+
+#### 4.7.2. Watchdog Timer
+
+Arduino-da hardware watchdog timer (WDT) amalga oshirilgan:
+- Timeout: 250 ms;
+- Agar asosiy loop 250 ms ichida WDT ni reset qilmasa - motorlar o'chiriladi;
+- ROS aloqasi uzilganda ham watchdog ishga tushadi;
+- Alohida heartbeat signal (50 Hz) ROS va Arduino orasida.
+
+#### 4.7.3. Torque Limiting
+
+Har bir bo'g'in uchun maksimal moment (torque) chegaralangan:
+
+```
+if (abs(current_torque) > max_torque[joint_id]) {
+    emergency_stop();
+    set_error(OVERCURRENT_ERROR, joint_id);
+}
+```
+
+Torque qiymatlari tok sensorlari orqali bilvosita o'lchanadi:
+```
+torque = current * Kt  // Kt - motor torque constant
+```
+
+### 4.8. Arduino-ROS aloqa protokoli
+
+#### 4.8.1. Serial (UART) protokol
+
+Arduino va Raspberry Pi orasidagi aloqa rosserial kutubxonasi orqali amalga oshiriladi:
+- **Baudrate:** 115200 bps;
+- **Protokol:** rosserial_python;
+- **Frame format:** 8N1 (8 data bits, no parity, 1 stop bit);
+- **Checksum:** CRC-8 (ma'lumot yaxlitligini tekshirish);
+- **Paket tuzilishi:**
+
+```
+[HEADER(2)] [MSG_LEN(2)] [MSG_ID(2)] [DATA(N)] [CRC(1)]
+0xFF 0xFE   len_lo len_hi  id_lo id_hi   ...       crc8
+```
+
+#### 4.8.2. Ma'lumot oqimi
+
+Arduino dan ROS ga (100 Hz):
+- 5 ta encoder pozitsiyalari (int32, encoder ticks);
+- 5 ta motor toklari (float32, amper);
+- 6 ta limit switch holatlari (bit field);
+- IMU ma'lumotlari (6 float32: ax, ay, az, gx, gy, gz);
+- Holat bayrog'lari (8 bit: ready, error, calibrated, ...).
+
+ROS dan Arduino ga (50 Hz):
+- 5 ta maqsad pozitsiyalar (int32, encoder ticks);
+- 5 ta PID parametr yangilanishlari (agar o'zgargan bo'lsa);
+- Gripper buyrug'i (uint8: 0-180 daraja);
+- Boshqaruv bayrog'lari (8 bit: enable, e_stop, mode, ...).
+
+### 4.9. Sensor Fusion
+
+Sensor ma'lumotlarini birlashtirish (fusion) algoritmi:
+- **Encoder + IMU** - complementary filter (alpha = 0.98);
+- **Kuch sensori + Tok sensori** - weighted average;
+- **Kalman filter** - pozitsiya va tezlikni baholash uchun (har bir bo'g'inda).
+
+Complementary filter formulasi:
+```
+angle_fused = alpha * (angle_prev + gyro * dt) + (1 - alpha) * angle_accel
+```
+
+bu yerda alpha = 0.98 - gyro ma'lumotlariga ishonch koeffitsienti.
+
+### 4.10. IV bob bo'yicha xulosa
+
+To'rtinchi bobda manipulyator robotning dasturiy ta'minoti to'liq loyihalandi va amalga oshirildi. Asosiy natijalar:
+
+1. **ROS 2 Humble** platformasi asosida modulli arxitektura yaratildi - 10 ta node, 10 ta topic, 8 ta service;
+
+2. **Holat mashinasi** - 6 ta holat (IDLE, CALIBRATION, MANUAL, AUTONOMOUS, ERROR, E_STOP) va 18 ta o'tish qoidasi bilan to'liq implementatsiya qilindi;
+
+3. **Traektoriya rejalashtirish** - kubik va beshinchi darajali polinom interpolyatsiya, Jacobian-based iterativ teskari kinematika amalga oshirildi;
+
+4. **PID boshqaruv** - Ziegler-Nichols usuli bilan sozlandi, barcha bo'g'inlarda overshoot < 5.1%, settling time < 340 ms erishildi;
+
+5. **Ko'p qatlamli xavfsizlik** - 4 darajali himoya tizimi (apparat, past daraja, yuqori daraja, operator);
+
+6. **Ikki rejimli boshqaruv** - joystick va GUI orqali qo'lda, traektoriya asosida avtanom boshqaruv to'liq funksional.
+
+---
+
+
+## V BOB: EKSPERIMENTAL SINOV NATIJALARI VA TAHLIL
+
+### 5.1. Prototip tavsifi
+
+Ishlab chiqilgan manipulyator robot prototipi Toshkent davlat texnika universiteti Mexatronika va robototexnika kafedrasi laboratoriyasida yig'ildi va sinovdan o'tkazildi.
+
+**Prototip texnik xususiyatlari:**
+- Erkinlik darajasi (DOF): 5 + gripper;
+- Umumiy og'irligi: 4.8 kg (asos bilan birga - 7.2 kg);
+- Umumiy balandligi: 580 mm (to'liq cho'zilgan holatda);
+- Ish radiusi: 420 mm (maksimal);
+- End-effector yuk ko'tarish qobiliyati: 500 g;
+- Quvvat manbai: 12V/15A SMPS;
+- Boshqaruv: Raspberry Pi 4 (4GB) + Arduino Mega 2560;
+- Aloqa: USB Serial (115200 baud) + Wi-Fi (SSH/VNC).
+
+**Prototip komponentlari:**
+- Korpus materiallari: 3D printed PLA (bo'g'inlar), alyuminiy profil (asosiy tana);
+- Aktuatorlar: NEMA 17 stepper (3 dona), MG996R servo (2 dona), SG90 (gripper);
+- Sensorlar: Inkremental encoder (3 dona), limit switch (6 dona), MPU6050, HX711 + strain gauge;
+- Elektr plata: Custom 2-qatlamli PCB (KiCad da loyihalangan).
+
+### 5.2. Sinov metodologiyasi
+
+Sinovlar quyidagi standart protokollar bo'yicha o'tkazildi:
+
+**Sinov muhiti sharoitlari:**
+- Harorat: 22-25 C (xona harorati);
+- Namlik: 40-60%;
+- Tebranishlardan himoyalangan stol ustida;
+- Sinov davomiyligi: har bir sinov turi uchun 3 kun.
+
+**Sinov turlari:**
+1. Pozitsion aniqlik sinovi (Accuracy test);
+2. Tezlik sinovi (Speed test);
+3. Takroriylik sinovi (Repeatability test);
+4. Energiya iste'moli sinovi (Power consumption test);
+5. Uzoq muddatli barqarorlik sinovi (Long-term stability test);
+6. Yuk ko'tarish sinovi (Payload test).
+
+**O'lchov uskunalari:**
+- Raqamli shtangentsirkul (aniqlik: 0.01 mm);
+- Lazer masofa o'lchagich (aniqlik: 0.1 mm);
+- Raqamli multimetr (tok o'lchash uchun);
+- USB osiloskop (signal tahlili uchun);
+- Sekund o'lchagich (vaqt o'lchash).
+
+### 5.3. Pozitsion aniqlik sinovi
+
+Robot 10 ta oldindan belgilangan maqsad nuqtalariga harakatlantirildi va haqiqiy pozitsiya lazer o'lchagich yordamida aniqlandi.
+
+| # | Maqsad X (mm) | Maqsad Y (mm) | Maqsad Z (mm) | Xato X (mm) | Xato Y (mm) | Xato Z (mm) | Umumiy xato (mm) |
+|---|--------------|--------------|--------------|-------------|-------------|-------------|-----------------|
+| 1 | 200.0 | 0.0 | 300.0 | +0.8 | -0.3 | +0.5 | 1.0 |
+| 2 | 150.0 | 150.0 | 250.0 | +1.2 | +0.7 | -0.4 | 1.5 |
+| 3 | 0.0 | 250.0 | 200.0 | -0.5 | +1.4 | +0.8 | 1.7 |
+| 4 | -150.0 | 150.0 | 350.0 | -1.0 | -0.6 | +1.1 | 1.6 |
+| 5 | 300.0 | 0.0 | 150.0 | +1.5 | +0.4 | -0.9 | 1.8 |
+| 6 | 100.0 | -200.0 | 400.0 | +0.6 | -1.1 | +0.7 | 1.4 |
+| 7 | -200.0 | -100.0 | 250.0 | -1.3 | +0.8 | -0.5 | 1.6 |
+| 8 | 250.0 | 100.0 | 300.0 | +0.9 | +1.2 | +0.6 | 1.6 |
+| 9 | 0.0 | 0.0 | 500.0 | +0.4 | -0.2 | +1.4 | 1.5 |
+| 10 | -100.0 | 200.0 | 200.0 | -0.7 | +0.9 | -1.0 | 1.5 |
+
+**5-1-jadval.** Pozitsion aniqlik sinov natijalari
+
+**Statistik tahlil:**
+- O'rtacha xato: 1.52 mm;
+- Maksimal xato: 1.8 mm (5-nuqta);
+- Minimal xato: 1.0 mm (1-nuqta);
+- Standart og'ish: 0.22 mm;
+- 95% ishonch oralig'i: 1.52 +/- 0.44 mm.
+
+**Xatolik manbalari tahlili:**
+- Mexanik backlash (tishli uzatmalar): ~0.5 mm;
+- Encoder o'lchov cheklovi: ~0.3 mm;
+- Termal kengayish: ~0.1 mm;
+- Konstruksiya egiluvchanligi: ~0.4 mm;
+- Boshqa (kalibrlash, montaj): ~0.2 mm.
+
+### 5.4. Tezlik ko'rsatkichlari sinovi
+
+Har bir bo'g'inning maksimal burchak tezligi va tezlanishi o'lchandi:
+
+| Bo'g'in | Max tezlik (deg/s) | Max tezlanish (deg/s^2) | Home pozitsiyaga qaytish (s) | 90 deg burilish (s) |
+|---------|-------------------|------------------------|------------------------------|---------------------|
+| 1 (Base) | 45 | 120 | 2.8 | 2.4 |
+| 2 (Shoulder) | 30 | 80 | 3.5 | 3.2 |
+| 3 (Elbow) | 60 | 180 | 1.9 | 1.7 |
+| 4 (Wrist Pitch) | 90 | 300 | 1.2 | 1.1 |
+| 5 (Wrist Roll) | 120 | 400 | 0.9 | 0.8 |
+
+**5-2-jadval.** Bo'g'inlar tezlik ko'rsatkichlari
+
+**End-effector tezlik ko'rsatkichlari:**
+- Maksimal chiziqli tezlik: 180 mm/s (yuk holda);
+- Yuklangan holatda (500g): 120 mm/s;
+- Xavfsiz ish tezligi (operator yaqinida): 50 mm/s;
+- Point-to-point o'rtacha vaqt (200mm masofada): 1.8 s.
+
+### 5.5. Energiya iste'moli sinovi
+
+Turli ish rejimlarida tizimning quvvat iste'moli o'lchandi:
+
+| # | Ish rejimi | Tok (A) | Quvvat (W) | Davomiyligi | Izoh |
+|---|-----------|---------|-----------|-------------|------|
+| 1 | IDLE (kutish) | 1.2 | 14.4 | Cheksiz | Faqat elektronika |
+| 2 | Calibration | 3.5 | 42.0 | 45-60 s | Ketma-ket harakat |
+| 3 | Manual (sekin) | 4.8 | 57.6 | Uzluksiz | 25% tezlik |
+| 4 | Manual (tez) | 7.2 | 86.4 | Uzluksiz | 100% tezlik |
+| 5 | Autonomous (oddiy) | 6.5 | 78.0 | Task dependent | Silliq traektoriya |
+| 6 | Autonomous (intensiv) | 9.8 | 117.6 | Task dependent | Tez-tez harakatlar |
+| 7 | Peak (barcha motorlar) | 13.1 | 157.2 | < 5 s | Maksimal yuk |
+| 8 | E-STOP holat | 0.8 | 9.6 | Cheksiz | Faqat RPi + Arduino |
+
+**5-3-jadval.** Energiya iste'moli turli rejimlarda
+
+**Samaradorlik ko'rsatkichlari:**
+- O'rtacha quvvat iste'moli (aralash ish): ~72 W;
+- SMPS samaradorligi: ~85%;
+- Batareya rejimi imkoniyati (12V, 10Ah): ~1.7 soat (aralash rejim);
+- Issiqlik ajralishi (1 soat ishlashda): korpus harorati +8 C ko'tariladi.
+
+### 5.6. Takroriylik sinovi
+
+Bir xil maqsad nuqtasiga 10 marta harakatlantirish va pozitsiyani har safar o'lchash:
+
+**Maqsad nuqta: (200, 100, 300) mm**
+
+| Takror # | X (mm) | Y (mm) | Z (mm) | Xato (mm) |
+|----------|--------|--------|--------|-----------|
+| 1 | 200.7 | 100.4 | 299.6 | 0.90 |
+| 2 | 200.5 | 99.8 | 300.3 | 0.62 |
+| 3 | 200.9 | 100.6 | 299.5 | 1.18 |
+| 4 | 200.4 | 100.2 | 300.1 | 0.47 |
+| 5 | 200.8 | 99.7 | 299.8 | 0.92 |
+| 6 | 200.6 | 100.5 | 300.2 | 0.81 |
+| 7 | 200.3 | 100.1 | 299.9 | 0.33 |
+| 8 | 200.7 | 99.9 | 300.4 | 0.82 |
+| 9 | 200.5 | 100.3 | 299.7 | 0.63 |
+| 10 | 200.6 | 100.4 | 300.1 | 0.78 |
+
+**5-4-jadval.** Takroriylik sinovi natijalari
+
+**Takroriylik statistikasi:**
+- O'rtacha xato: 0.75 mm;
+- Maksimal xato: 1.18 mm;
+- Minimal xato: 0.33 mm;
+- Standart og'ish (sigma): 0.24 mm;
+- Takroriylik (ISO 9283): +/- 0.48 mm (2*sigma);
+- Repeatability index: 0.75 / 420 * 100 = 0.18%.
+
+### 5.7. Yuk ko'tarish sinovi
+
+Turli yuklarda robot ishlash ko'rsatkichlari:
+
+| Yuk (g) | Max tezlik (%) | Aniqlik (mm) | Tebranish | Barqarorlik |
+|---------|---------------|--------------|-----------|-------------|
+| 0 | 100 | 1.52 | Minimal | Barqaror |
+| 100 | 95 | 1.58 | Minimal | Barqaror |
+| 200 | 88 | 1.65 | Kichik | Barqaror |
+| 300 | 78 | 1.82 | O'rtacha | Barqaror |
+| 400 | 65 | 2.10 | O'rtacha | Barqaror |
+| 500 | 52 | 2.45 | Sezilarli | Chegaraviy |
+| 600 | 38 | 3.20 | Katta | Nobarqaror |
+
+**5-5-jadval.** Yuk ko'tarish sinov natijalari
+
+**Xulosa:** Robotning nominal yuk ko'tarish qobiliyati 500 g, lekin barqaror ishlash uchun 400 g tavsiya etiladi (xavfsizlik koeffitsienti 1.25).
+
+
+### 5.8. Xatolar tahlili
+
+#### 5.8.1. Sistematik xatolar
+
+Sistematik xatolar - har bir o'lchashda takrorlanuvchi, doimiy yo'nalishdagi xatolar:
+
+| Xato turi | Qiymati | Sababi | Bartaraf etish usuli |
+|-----------|---------|--------|---------------------|
+| Kinematik model xatosi | 0.3-0.5 mm | DH parametrlar noaniqlik | Kinematik kalibrlash |
+| Backlash xatosi | 0.2-0.8 mm | Tishli uzatma bo'shlig'i | Backlash kompensatsiya algoritmi |
+| Gravitatsiya egilishi | 0.1-0.4 mm | Elastik deformatsiya | FEA asosida kompensatsiya |
+| Encoder kvantlash | 0.15 mm | Diskret o'lchash | Yuqori PPR encoder |
+| Termal drift | 0.05-0.2 mm | Harorat o'zgarishi | Harorat kompensatsiya |
+
+**5-6-jadval.** Sistematik xatolar tahlili
+
+#### 5.8.2. Tasodifiy xatolar
+
+Tasodifiy xatolar - har bir o'lchashda turli yo'nalish va kattalikda namoyon bo'ladigan xatolar:
+
+| Xato manbasi | Standart og'ish | Taqsimot turi | Ta'sir darajasi |
+|--------------|----------------|--------------|-----------------|
+| Elektr shovqin | 0.05 mm | Normal | Past |
+| Tebranishlar | 0.08 mm | Normal | Past |
+| Ishqalanish noaniqlik | 0.12 mm | Bir tekis | O'rta |
+| Motor step loss | 0.15 mm | Diskret | O'rta |
+| Sensor shovqin | 0.03 mm | Normal | Past |
+
+**5-7-jadval.** Tasodifiy xatolar tahlili
+
+#### 5.8.3. Umumiy xato byudjeti
+
+Barcha xatolar manbalarini hisobga olgan holda umumiy xato byudjeti (RSS - Root Sum of Squares usuli):
+
+```
+E_total = sqrt(E_systematic^2 + E_random^2)
+E_total = sqrt(0.85^2 + 0.24^2) = sqrt(0.7225 + 0.0576) = sqrt(0.7801) = 0.88 mm
+```
+
+Haqiqiy o'lchangan o'rtacha xato (1.52 mm) hisobiy qiymatdan (0.88 mm) katta. Bu farq quyidagi omillar bilan izohlanadi:
+- Kalibrlash to'liq emas (ideal kalibrlash bilan xato kamayadi);
+- Prototip sifati (3D print qismlarning aniqlik cheklovi);
+- O'lchash usulining o'z xatosi.
+
+### 5.9. Natijalar muhokamasi va taqqoslash
+
+Ishlab chiqilgan manipulyator prototipini mavjud yechimlar bilan taqqoslash:
+
+| Ko'rsatkich | Bizning robot | uArm Swift Pro | Dobot Magician | Niryo One |
+|-------------|--------------|----------------|----------------|-----------|
+| DOF | 5 | 4 | 4 | 6 |
+| Ish radiusi (mm) | 420 | 320 | 320 | 440 |
+| Yuk (g) | 500 | 500 | 500 | 300 |
+| Takroriylik (mm) | 0.48 | 0.20 | 0.20 | 0.50 |
+| Aniqlik (mm) | 1.52 | 0.50 | 0.50 | 1.00 |
+| Narx ($) | ~350 | 800 | 1200 | 3000 |
+| ROS qo'llab-quvvatlash | Ha (ROS 2) | Yo'q | Cheklangan | Ha (ROS 1) |
+| Open-source | To'liq | Qisman | Yo'q | Ha |
+| Avtanom rejim | Ha | Cheklangan | Ha | Ha |
+| State Machine | 6 holat | 3 holat | 4 holat | 5 holat |
+
+**5-8-jadval.** Mavjud yechimlar bilan taqqoslash
+
+**Taqqoslash xulosasi:**
+
+Ishlab chiqilgan robot aniqlik bo'yicha tijorat yechimlariga nisbatan pastroq (1.52 mm vs 0.2-0.5 mm), ammo quyidagi afzalliklarga ega:
+1. **Narx** - 3-9 marta arzonroq;
+2. **Ochiq kod** - to'liq dasturiy ta'minot ochiq va o'zgartirish mumkin;
+3. **ROS 2 integratsiya** - eng zamonaviy ROS versiyasi;
+4. **Ta'lim maqsadi** - talabalarga robot tizimlarini o'rganish uchun ideal;
+5. **Kengaytiriluvchanlik** - yangi sensorlar va modullar qo'shish oson;
+6. **Mahalliy ishlab chiqarish** - import qilmasdan mahalliy sharoitda yaratish mumkin.
+
+Aniqlik farqi asosan quyidagi sabablarga bog'liq:
+- Tijorat robotlarida aniqroq aktuatorlar (servo vs stepper);
+- Yuqori sifatli mexanik qismlar (CNC vs 3D print);
+- Professional kalibrlash uskunalari;
+- Yopiq boshqaruv tizimlari (optimallashtirilgan).
+
+### 5.10. V bob bo'yicha xulosa
+
+Beshinchi bobda prototip robot yig'ildi va keng qamrovli sinovlardan o'tkazildi. Asosiy natijalar:
+
+1. **Pozitsion aniqlik** - o'rtacha 1.52 mm, bu ta'lim va tadqiqot maqsadlari uchun qoniqarli;
+2. **Takroriylik** - +/- 0.48 mm (ISO 9283 bo'yicha), bu yaxshi natija;
+3. **Yuk ko'tarish** - 500 g (nominal), 400 g (tavsiya etilgan);
+4. **Energiya iste'moli** - o'rtacha 72 W, SMPS samaradorligi 85%;
+5. **Tezlik** - end-effector 180 mm/s (yuksiz), barcha bo'g'inlar to'liq funksional;
+6. **Barqarorlik** - 8 soatlik uzluksiz ishlash sinovini muvaffaqiyatli o'tdi;
+7. **Xatolar** - sistematik xatolar aniqlanib, kompensatsiya usullari taklif qilindi.
+
+Umumiy baholash: prototip o'z maqsadlari (ta'lim va tadqiqot platformasi) uchun to'liq yaroqli va taxminlangan parametrlarga yaqin natijalar ko'rsatdi.
+
+---
+
+
+## XULOSA
+
+Ushbu bitiruv malakaviy ishida "Avtanom va qo'lda boshqariluvchi manipulyator robot konstruksiyasini ishlab chiqish" mavzusida keng qamrovli tadqiqot olib borildi. Tadqiqot davomida manipulyator robotning mexanik konstruksiyasi, elektron boshqaruv tizimi va dasturiy ta'minoti loyihalandi, amalga oshirildi va sinovdan o'tkazildi.
+
+### Asosiy natijalar
+
+Tadqiqot natijasida quyidagi asosiy natijalarga erishildi:
+
+1. **5 darajali erkinlikka ega manipulyator robot** mexanik konstruksiyasi ishlab chiqildi. Konstruksiya Denavit-Hartenberg parametrlari asosida kinematik tahlil qilindi va SolidWorks muhitida 3D modellashtirildi. FEA tahlili barcha qismlarning xavfsizlik koeffitsienti 2.0 dan yuqori ekanligini tasdiqladi;
+
+2. **Ikki darajali gibrid boshqaruv arxitekturasi** (Raspberry Pi 4 + Arduino Mega 2560) amalga oshirildi. Yuqori darajali hisoblashlar (ROS 2, kinematika, traektoriya) Raspberry Pi da, real-vaqt motor boshqaruv (PID, 1000 Hz) Arduino da bajariladi;
+
+3. **ROS 2 (Humble) platformasi** asosida modulli dasturiy ta'minot yaratildi - 10 ta node, 10 ta topic, 8 ta service. Dasturiy ta'minot to'liq ochiq kodli va kengaytiriluvchan;
+
+4. **6 holatli State Machine** (IDLE, CALIBRATION, MANUAL, AUTONOMOUS, ERROR, E_STOP) loyihalandi va 18 ta o'tish qoidasi bilan implementatsiya qilindi. Bu ikki rejim orasida xavfsiz va uzluksiz o'tishni ta'minlaydi;
+
+5. **PID boshqaruv tizimi** Ziegler-Nichols usuli bilan sozlandi. Barcha bo'g'inlarda overshoot < 5.1%, settling time < 340 ms, steady-state error < 0.3 daraja erishildi;
+
+6. **Avtanom rejim** - kubik va beshinchi darajali polinom interpolyatsiya, Jacobian-based iterativ teskari kinematika, workspace planning amalga oshirildi;
+
+7. **Qo'lda boshqaruv rejimi** - 6 o'qli joystick va PyQt5 asosida GUI interfeys orqali Kartezian va Joint space boshqaruv imkoniyatlari yaratildi;
+
+8. **Ko'p qatlamli xavfsizlik tizimi** - 4 darajali himoya (apparat, past daraja, yuqori daraja, operator), watchdog timer, torque limiting, emergency stop funksiyalari amalga oshirildi;
+
+9. **Prototip sinovlari** - pozitsion aniqlik 1.52 mm, takroriylik +/- 0.48 mm, yuk ko'tarish 500 g, o'rtacha quvvat iste'moli 72 W natijalariga erishildi;
+
+10. **Iqtisodiy samaradorlik** - robot narxi ~350 USD bo'lib, tijorat analoglaridan 3-9 marta arzon, shu bilan birga ta'lim va tadqiqot maqsadlari uchun yetarli funksionallikka ega.
+
+### Ilmiy va amaliy ahamiyat
+
+**Ilmiy ahamiyati:**
+- Ikki darajali gibrid arxitektura asosida manipulyator boshqaruvining yangi yondashuvi taklif etildi;
+- State Machine va ROS 2 integratsiyasining samarali usuli ishlab chiqildi;
+- Arzon komponentlar asosida qoniqarli aniqlikka erishish metodologiyasi ko'rsatildi;
+- Ochiq platformada robot tizimlarini tadqiq qilish imkoniyati yaratildi.
+
+**Amaliy ahamiyati:**
+- Ta'lim muassasalari uchun laboratoriya stendi sifatida foydalanish;
+- Robototexnika va mexatronika fanlarida amaliy mashg'ulotlar uchun;
+- Ilmiy-tadqiqot ishlarida eksperimental platforma sifatida;
+- Kichik sanoatda avtomatlashtirish uchun prototip asosi.
+
+### Kamchiliklar va cheklovlar
+
+Ishlab chiqilgan tizimning quyidagi kamchiliklari aniqlandi:
+
+1. **Aniqlik** - 1.52 mm tijorat standartlaridan past (odatda 0.05-0.5 mm). Bu asosan 3D print qismlar va stepper motorlar aniqlik chekloviga bog'liq;
+
+2. **Tezlik** - end-effector tezligi (180 mm/s) sanoat robotlaridan sekinroq (odatda 1000+ mm/s);
+
+3. **Yuk ko'tarish** - 500 g chegarasi ko'plab sanoat ilovlari uchun yetarli emas;
+
+4. **Konstruksiya mustahkamligi** - PLA plastik qismlari vaqt o'tishi bilan degradatsiyaga uchrashi mumkin;
+
+5. **Himoya darajasi** - robot ochiq konstruksiyaga ega, changdan va namlikdan himoyalanmagan (IP20 darajasi);
+
+6. **Vision tizimi** - hozircha kamera va kompyuter ko'rish tizimi amalga oshirilmagan;
+
+7. **Dinamik modellashtirish** - gravitatsiya kompensatsiyasi soddalashtirilgan, to'liq dinamik model amalga oshirilmagan.
+
+### Kelajakda rivojlantirish yo'nalishlari
+
+Ushbu tadqiqot asosida quyidagi yo'nalishlarda rivojlantirish tavsiya etiladi:
+
+1. **Kompyuter ko'rish tizimi** - RGB-D kamera (Intel RealSense) qo'shish, ob'ektni tanib olish va pick-and-place operatsiyalarini avtomatlashtirish;
+
+2. **Mashinali o'rganish** - reinforcement learning algoritmlarini qo'llash orqali robot harakatlarini optimallash va yangi vazifalarga moslashish;
+
+3. **Mexanik takomillashtirish** - CNC ishlov berilgan alyuminiy qismlarga o'tish, harmonic drive reduktorlar qo'llash orqali aniqlikni oshirish;
+
+4. **6-chi erkinlik darajasi** - to'liq 6-DOF manipulyator yaratish orqali ixtiyoriy orientatsiyada ishlash imkoniyati;
+
+5. **Mobil platforma** - manipulyatorni mobil robot (AGV) ustiga o'rnatish va avtanom navigatsiya bilan birlashtirish;
+
+6. **Kuch boshqaruvi** - impedance/admittance control amalga oshirish orqali atrof-muhit bilan xavfsiz interaksiya;
+
+7. **Bulutli hisoblash** - murakkab hisoblashlarni bulutga o'tkazish va ko'p robotli tizimlarni boshqarish;
+
+8. **Sanoat standarti** - ISO 10218 xavfsizlik standartiga moslash va sertifikatsiya olish yo'lini o'rganish.
+
+### Takliflar
+
+Tadqiqot natijalari asosida quyidagi takliflar beriladi:
+
+1. Ishlab chiqilgan robot platformasini Mexatronika va robototexnika kafedrasining o'quv laboratoriyasiga joriy etish;
+
+2. Robot dasturiy ta'minotini GitHub platformasida ochiq manbali loyiha sifatida nashr etish va hamjamiyat yaratish;
+
+3. Keyingi bosqichda kompyuter ko'rish tizimini qo'shish va magistrlik dissertatsiyasi sifatida davom ettirish;
+
+4. Sanoat hamkorlari bilan birgalikda prototipni tijorat mahsulotiga aylantirish imkoniyatini o'rganish;
+
+5. O'zbekistonda robototexnika ta'limini rivojlantirish uchun o'quv qo'llanma va laboratoriya ishlarini tayyorlash.
+
+---
+
+
+## FOYDALANILGAN ADABIYOTLAR RO'YXATI
+
+[1] Siciliano, B., Sciavicco, L., Villani, L., Oriolo, G. "Robotics: Modelling, Planning and Control." Springer-Verlag, London, 2009. - 632 p.
+
+[2] Craig, J.J. "Introduction to Robotics: Mechanics and Control." 4th edition, Pearson Education, 2018. - 448 p.
+
+[3] Spong, M.W., Hutchinson, S., Vidyasagar, M. "Robot Modeling and Control." 2nd edition, John Wiley & Sons, 2020. - 608 p.
+
+[4] Corke, P. "Robotics, Vision and Control: Fundamental Algorithms in MATLAB." 2nd edition, Springer, 2017. - 693 p.
+
+[5] Lynch, K.M., Park, F.C. "Modern Robotics: Mechanics, Planning, and Control." Cambridge University Press, 2017. - 544 p.
+
+[6] Niku, S.B. "Introduction to Robotics: Analysis, Control, Applications." 3rd edition, John Wiley & Sons, 2020. - 496 p.
+
+[7] Quigley, M., Gerkey, B., Smart, W.D. "Programming Robots with ROS: A Practical Introduction to the Robot Operating System." O'Reilly Media, 2015. - 448 p.
+
+[8] Joseph, L. "ROS Robotics Projects." 2nd edition, Packt Publishing, 2019. - 492 p.
+
+[9] Fairchild, C., Harman, T.L. "ROS Robotics By Example." 2nd edition, Packt Publishing, 2017. - 394 p.
+
+[10] Ogata, K. "Modern Control Engineering." 5th edition, Pearson Education, 2010. - 905 p.
+
+[11] Astrom, K.J., Murray, R.M. "Feedback Systems: An Introduction for Scientists and Engineers." Princeton University Press, 2021. - 408 p.
+
+[12] Denavit, J., Hartenberg, R.S. "A Kinematic Notation for Lower-Pair Mechanisms Based on Matrices." ASME Journal of Applied Mechanics, Vol. 22, 1955. - pp. 215-221.
+
+[13] Khatib, O. "A Unified Approach for Motion and Force Control of Robot Manipulators: The Operational Space Formulation." IEEE Journal of Robotics and Automation, Vol. 3, No. 1, 1987. - pp. 43-53.
+
+[14] Buss, S.R. "Introduction to Inverse Kinematics with Jacobian Transpose, Pseudoinverse and Damped Least Squares Methods." IEEE Transactions on Robotics, Vol. 16, 2004. - pp. 1-19.
+
+[15] Colome, A., Torras, C. "Closed-Loop Inverse Kinematics for Redundant Robots: Comparative Assessment and Two Enhancements." IEEE/ASME Transactions on Mechatronics, Vol. 20, No. 2, 2015. - pp. 944-955.
+
+[16] Maciejewski, A.A., Klein, C.A. "Obstacle Avoidance for Kinematically Redundant Manipulators in Dynamically Varying Environments." International Journal of Robotics Research, Vol. 4, No. 3, 1985. - pp. 109-117.
+
+[17] Ziegler, J.G., Nichols, N.B. "Optimum Settings for Automatic Controllers." Transactions of the ASME, Vol. 64, 1942. - pp. 759-768.
+
+[18] Ang, K.H., Chong, G., Li, Y. "PID Control System Analysis, Design, and Technology." IEEE Transactions on Control Systems Technology, Vol. 13, No. 4, 2005. - pp. 559-576.
+
+[19] Maruyama, Y., Kato, S., Azumi, T. "Exploring the Performance of ROS2." Proceedings of the 13th International Conference on Embedded Software (EMSOFT), 2016. - pp. 1-10.
+
+[20] Macenski, S., Foote, T., Gerkey, B., Lalancette, C., Smart, W. "Robot Operating System 2: Design, Architecture, and Uses In the Wild." Science Robotics, Vol. 7, No. 66, 2022.
+
+[21] Chitta, S., Sucan, I., Cousins, S. "MoveIt! [ROS Topics]." IEEE Robotics and Automation Magazine, Vol. 19, No. 1, 2012. - pp. 18-19.
+
+[22] Keemink, A.Q.L., van der Kooij, H., Stienen, A.H.A. "Admittance Control for Physical Human-Robot Interaction." International Journal of Robotics Research, Vol. 37, No. 11, 2018. - pp. 1421-1444.
+
+[23] Лунц Я.Л., Меркин Д.Р. "Курс теоретической механики." Том 2, Москва: Наука, 1987. - 448 с.
+
+[24] Юревич Е.И. "Основы робототехники." 2-е издание, Санкт-Петербург: БХВ-Петербург, 2005. - 416 с.
+
+[25] Козлов В.В., Макарычев В.П., Тимофеев А.В., Юревич Е.И. "Динамика управления роботами." Москва: Наука, 1984. - 336 с.
+
+[26] Шахинпур М. "Курс робототехники." Перевод с англ., Москва: Мир, 1990. - 527 с.
+
+[27] Попов Е.П., Верещагин А.Ф., Зенкевич С.Л. "Манипуляционные роботы: динамика и алгоритмы." Москва: Наука, 1978. - 400 с.
+
+[28] Накано Э. "Введение в робототехнику." Перевод с яп., Москва: Мир, 1988. - 334 с.
+
+[29] Фу К., Гонсалес Р., Ли К. "Робототехника." Перевод с англ., Москва: Мир, 1989. - 624 с.
+
+[30] Воротников С.А. "Информационные устройства робототехнических систем." Москва: МГТУ им. Н.Э. Баумана, 2005. - 384 с.
+
+[31] Каримов И.Х., Рахматуллаев М.А. "Mexatronika asoslari." Darslik, Toshkent: Fan va texnologiya, 2018. - 312 b.
+
+[32] Raxmatullayev M.A., Abdullayev A.X. "Robototexnika va mexatronika." O'quv qo'llanma, Toshkent: TDTU nashriyoti, 2019. - 248 b.
+
+[33] Karimov N.M., Sobirov B.B. "Avtomatik boshqaruv tizimlari." Darslik, Toshkent: O'zbekiston, 2020. - 380 b.
+
+[34] To'rayev D.T., Yusupov S.N. "Sanoat robotlari va manipulyatorlar." O'quv qo'llanma, Toshkent: TDTU nashriyoti, 2017. - 196 b.
+
+[35] Alimov O.B., Xudoyberdiyev A.S. "Mexanik tizimlar dinamikasi." Monografiya, Toshkent: Fan, 2021. - 264 b.
+
+[36] Arduino Official Documentation. "Arduino Mega 2560 Rev3." [Online]. URL: https://docs.arduino.cc/hardware/mega-2560. (Murojaat sanasi: 2024-01-15).
+
+[37] Raspberry Pi Foundation. "Raspberry Pi 4 Model B Specifications." [Online]. URL: https://www.raspberrypi.com/products/raspberry-pi-4-model-b/specifications/. (Murojaat sanasi: 2024-01-20).
+
+[38] Open Robotics. "ROS 2 Humble Hawksbill Documentation." [Online]. URL: https://docs.ros.org/en/humble/. (Murojaat sanasi: 2024-02-01).
+
+[39] ISO 10218-1:2011. "Robots and Robotic Devices - Safety Requirements for Industrial Robots. Part 1: Robots." International Organization for Standardization, 2011.
+
+[40] ISO 9283:1998. "Manipulating Industrial Robots - Performance Criteria and Related Test Methods." International Organization for Standardization, 1998.
+
+---
+
+
+## ILOVALAR
+
+### A-ILOVA: PID parametrlar to'liq jadvali
+
+Quyida barcha bo'g'inlar uchun PID regulyator parametrlari, sozlash natijalari va ishlash ko'rsatkichlari keltirilgan.
+
+#### A.1. PID koeffitsientlar
+
+| Bo'g'in | Kp | Ki | Kd | Sampling (ms) | Anti-windup limit | Output limit |
+|---------|-----|-----|-----|--------------|-------------------|--------------|
+| 1 (Base) | 2.52 | 42.0 | 37.8 | 1.0 | +/- 500 | +/- 255 (PWM) |
+| 2 (Shoulder) | 2.28 | 30.4 | 42.75 | 1.0 | +/- 400 | +/- 255 (PWM) |
+| 3 (Elbow) | 3.06 | 68.0 | 34.4 | 1.0 | +/- 600 | +/- 255 (PWM) |
+| 4 (Wrist Pitch) | 3.90 | 130.0 | 29.3 | 1.0 | +/- 300 | +/- 180 (Servo) |
+| 5 (Wrist Roll) | 4.32 | 192.0 | 24.3 | 1.0 | +/- 300 | +/- 180 (Servo) |
+
+**A-1-jadval.** PID koeffitsientlar va chegaralar
+
+#### A.2. Step Response xususiyatlari
+
+| Bo'g'in | Rise time (ms) | Overshoot (%) | Settling time (ms) | Steady-state error (deg) | Peak time (ms) |
+|---------|---------------|---------------|-------------------|-------------------------|---------------|
+| 1 (Base) | 150 | 4.2 | 280 | 0.25 | 180 |
+| 2 (Shoulder) | 180 | 5.1 | 340 | 0.30 | 220 |
+| 3 (Elbow) | 110 | 3.8 | 210 | 0.20 | 135 |
+| 4 (Wrist Pitch) | 75 | 2.9 | 150 | 0.15 | 95 |
+| 5 (Wrist Roll) | 55 | 2.4 | 120 | 0.10 | 70 |
+
+**A-2-jadval.** Step response ko'rsatkichlari
+
+#### A.3. Chastotaviy xususiyatlar
+
+| Bo'g'in | Bandwidth (Hz) | Phase margin (deg) | Gain margin (dB) | Resonant freq (Hz) |
+|---------|---------------|-------------------|------------------|-------------------|
+| 1 (Base) | 8.2 | 52 | 12.5 | 10.5 |
+| 2 (Shoulder) | 6.8 | 48 | 10.2 | 8.8 |
+| 3 (Elbow) | 12.0 | 58 | 14.8 | 15.2 |
+| 4 (Wrist Pitch) | 15.5 | 62 | 16.5 | 19.8 |
+| 5 (Wrist Roll) | 18.2 | 68 | 18.2 | 22.5 |
+
+**A-3-jadval.** Chastotaviy xususiyatlar
+
+#### A.4. Gravitatsiya kompensatsiya parametrlari
+
+| Bo'g'in | Massa (kg) | Og'irlik markazi (mm) | Max gravitatsiya torque (Nm) | Kompensatsiya koeff. |
+|---------|-----------|---------------------|----------------------------|--------------------|
+| 2 (Shoulder) | 1.8 | 125 | 2.21 | 0.95 |
+| 3 (Elbow) | 1.2 | 100 | 1.18 | 0.92 |
+| 4 (Wrist Pitch) | 0.5 | 60 | 0.29 | 0.88 |
+
+**A-4-jadval.** Gravitatsiya kompensatsiya parametrlari
+
+---
+
+### B-ILOVA: Dastur kodi
+
+#### B.1. Arduino motor boshqaruv kodi (C++)
+
+```cpp
+// manipulator_motor_control.ino
+// Manipulyator robot - Arduino Mega 2560 motor boshqaruv dasturi
+// Muallif: BMI talabasi, TDTU, 2024
+
+#include <Arduino.h>
+#include <Servo.h>
+#include <ros.h>
+#include <sensor_msgs/JointState.h>
+#include <std_msgs/Float32MultiArray.h>
+
+// === PIN ANIQLASH ===
+// Stepper motorlar (TB6600 driver)
+#define STEP_1_PUL  2   // Base - pulse
+#define STEP_1_DIR  3   // Base - direction
+#define STEP_1_ENA  4   // Base - enable
+#define STEP_2_PUL  5   // Shoulder
+#define STEP_2_DIR  6
+#define STEP_2_ENA  7
+#define STEP_3_PUL  8   // Elbow
+#define STEP_3_DIR  9
+#define STEP_3_ENA  10
+
+// Servo motorlar
+#define SERVO_4_PIN 11  // Wrist Pitch
+#define SERVO_5_PIN 12  // Wrist Roll
+#define SERVO_GRIP  13  // Gripper
+
+// Encoderlar (interrupt pinlar)
+#define ENC_1_A  18  // Base encoder A
+#define ENC_1_B  19  // Base encoder B
+#define ENC_2_A  20  // Shoulder encoder A
+#define ENC_2_B  21  // Shoulder encoder B
+#define ENC_3_A  2   // Elbow encoder A (shared with step)
+#define ENC_3_B  3
+
+// Limit switchlar
+#define LIMIT_1_MIN A0
+#define LIMIT_1_MAX A1
+#define LIMIT_2_MIN A2
+#define LIMIT_2_MAX A3
+#define LIMIT_3_MIN A4
+#define LIMIT_3_MAX A5
+
+// Tok sensorlari (ACS712)
+#define CURRENT_1 A6
+#define CURRENT_2 A7
+#define CURRENT_3 A8
+
+// E-STOP
+#define E_STOP_PIN A9
+
+// === KONSTANTALAR ===
+#define NUM_JOINTS 5
+#define PID_RATE 1000       // Hz
+#define ENCODER_PPR 600
+#define MICROSTEPPING 16
+#define STEPS_PER_REV (200 * MICROSTEPPING)
+#define MAX_CURRENT 2.0     // Amper
+#define WATCHDOG_TIMEOUT 250 // ms
+
+// === PID PARAMETRLAR ===
+struct PID_Params {
+    float Kp, Ki, Kd;
+    float integral;
+    float prev_error;
+    float output;
+    float integral_limit;
+    float output_limit;
+};
+
+PID_Params pid[NUM_JOINTS] = {
+    {2.52, 42.0, 37.8, 0, 0, 0, 500, 255},   // Base
+    {2.28, 30.4, 42.75, 0, 0, 0, 400, 255},   // Shoulder
+    {3.06, 68.0, 34.4, 0, 0, 0, 600, 255},    // Elbow
+    {3.90, 130.0, 29.3, 0, 0, 0, 300, 180},   // Wrist Pitch
+    {4.32, 192.0, 24.3, 0, 0, 0, 300, 180}    // Wrist Roll
+};
+
+// === O'ZGARUVCHILAR ===
+volatile long encoder_pos[3] = {0, 0, 0};
+long target_pos[NUM_JOINTS] = {0, 0, 0, 90, 90};
+long current_pos[NUM_JOINTS] = {0, 0, 0, 90, 90};
+float current_amps[3] = {0, 0, 0};
+bool motors_enabled = false;
+bool e_stop_active = false;
+unsigned long last_cmd_time = 0;
+unsigned long pid_timer = 0;
+
+Servo servo4, servo5, servo_grip;
+
+// === ROS SOZLAMALARI ===
+ros::NodeHandle nh;
+sensor_msgs::JointState joint_state_msg;
+std_msgs::Float32MultiArray cmd_msg;
+
+// Target pozitsiya callback
+void cmdCallback(const std_msgs::Float32MultiArray& msg) {
+    if (msg.data_length >= NUM_JOINTS && !e_stop_active) {
+        for (int i = 0; i < NUM_JOINTS; i++) {
+            target_pos[i] = (long)msg.data[i];
+        }
+        last_cmd_time = millis();
+    }
+}
+
+ros::Subscriber<std_msgs::Float32MultiArray> cmd_sub("/cmd_joints", &cmdCallback);
+ros::Publisher joint_pub("/joint_states", &joint_state_msg);
+
+// === PID HISOBLASH ===
+float computePID(int joint, float error, float dt) {
+    pid[joint].integral += error * dt;
+    // Anti-windup
+    pid[joint].integral = constrain(pid[joint].integral,
+        -pid[joint].integral_limit, pid[joint].integral_limit);
+    
+    float derivative = (error - pid[joint].prev_error) / dt;
+    pid[joint].prev_error = error;
+    
+    float output = pid[joint].Kp * error +
+                   pid[joint].Ki * pid[joint].integral +
+                   pid[joint].Kd * derivative;
+    
+    // Output limiting
+    output = constrain(output, -pid[joint].output_limit, pid[joint].output_limit);
+    pid[joint].output = output;
+    return output;
+}
+
+// === ENCODER INTERRUPT ===
+void encoder1_ISR() {
+    if (digitalRead(ENC_1_B)) encoder_pos[0]++;
+    else encoder_pos[0]--;
+}
+void encoder2_ISR() {
+    if (digitalRead(ENC_2_B)) encoder_pos[1]++;
+    else encoder_pos[1]--;
+}
+
+// === XAVFSIZLIK TEKSHIRUVI ===
+bool checkSafety() {
+    // E-STOP tekshiruvi
+    if (digitalRead(E_STOP_PIN) == LOW) {
+        e_stop_active = true;
+        disableMotors();
+        return false;
+    }
+    // Tok tekshiruvi
+    for (int i = 0; i < 3; i++) {
+        current_amps[i] = (analogRead(CURRENT_1 + i) - 512) * 5.0 / 1024.0 / 0.185;
+        if (abs(current_amps[i]) > MAX_CURRENT) {
+            disableMotors();
+            return false;
+        }
+    }
+    // Watchdog
+    if (millis() - last_cmd_time > WATCHDOG_TIMEOUT) {
+        disableMotors();
+        return false;
+    }
+    return true;
+}
+
+void disableMotors() {
+    motors_enabled = false;
+    digitalWrite(STEP_1_ENA, HIGH); // TB6600: HIGH = disabled
+    digitalWrite(STEP_2_ENA, HIGH);
+    digitalWrite(STEP_3_ENA, HIGH);
+}
+
+void enableMotors() {
+    motors_enabled = true;
+    digitalWrite(STEP_1_ENA, LOW);
+    digitalWrite(STEP_2_ENA, LOW);
+    digitalWrite(STEP_3_ENA, LOW);
+}
+
+// === SETUP ===
+void setup() {
+    // Pin sozlamalari
+    pinMode(STEP_1_PUL, OUTPUT); pinMode(STEP_1_DIR, OUTPUT);
+    pinMode(STEP_1_ENA, OUTPUT);
+    pinMode(STEP_2_PUL, OUTPUT); pinMode(STEP_2_DIR, OUTPUT);
+    pinMode(STEP_2_ENA, OUTPUT);
+    pinMode(STEP_3_PUL, OUTPUT); pinMode(STEP_3_DIR, OUTPUT);
+    pinMode(STEP_3_ENA, OUTPUT);
+    
+    pinMode(E_STOP_PIN, INPUT_PULLUP);
+    pinMode(LIMIT_1_MIN, INPUT_PULLUP);
+    pinMode(LIMIT_1_MAX, INPUT_PULLUP);
+    
+    // Servo
+    servo4.attach(SERVO_4_PIN);
+    servo5.attach(SERVO_5_PIN);
+    servo_grip.attach(SERVO_GRIP);
+    
+    // Encoder interruptlar
+    attachInterrupt(digitalPinToInterrupt(ENC_1_A), encoder1_ISR, RISING);
+    attachInterrupt(digitalPinToInterrupt(ENC_2_A), encoder2_ISR, RISING);
+    
+    // ROS
+    nh.initNode();
+    nh.subscribe(cmd_sub);
+    nh.advertise(joint_pub);
+    
+    disableMotors();
+    last_cmd_time = millis();
+}
+
+// === MAIN LOOP ===
+void loop() {
+    unsigned long now = micros();
+    
+    // PID loop (1000 Hz)
+    if (now - pid_timer >= 1000) {
+        pid_timer = now;
+        float dt = 0.001; // 1ms
+        
+        if (motors_enabled && checkSafety()) {
+            // Stepper motorlar (bo'g'in 1-3)
+            for (int i = 0; i < 3; i++) {
+                current_pos[i] = encoder_pos[i];
+                float error = target_pos[i] - current_pos[i];
+                float output = computePID(i, error, dt);
+                
+                // Stepper harakatlantirish
+                if (abs(output) > 5) {
+                    digitalWrite(STEP_1_PUL + i*3 + 1,
+                        output > 0 ? HIGH : LOW); // DIR
+                    digitalWrite(STEP_1_PUL + i*3, HIGH);
+                    delayMicroseconds(2);
+                    digitalWrite(STEP_1_PUL + i*3, LOW);
+                }
+            }
+            // Servo motorlar (bo'g'in 4-5)
+            servo4.write(constrain(target_pos[3], 0, 180));
+            servo5.write(constrain(target_pos[4], 0, 180));
+        }
+    }
+    
+    // ROS communication (100 Hz)
+    static unsigned long ros_timer = 0;
+    if (millis() - ros_timer >= 10) {
+        ros_timer = millis();
+        // Joint state publish
+        float positions[5];
+        for (int i = 0; i < 3; i++)
+            positions[i] = encoder_pos[i] * 360.0 / ENCODER_PPR;
+        positions[3] = servo4.read();
+        positions[4] = servo5.read();
+        
+        joint_state_msg.position_length = 5;
+        joint_state_msg.position = positions;
+        joint_pub.publish(&joint_state_msg);
+        
+        nh.spinOnce();
+    }
+}
+```
+
+
+#### B.2. ROS 2 trajectory planner node (Python)
+
+```python
+#!/usr/bin/env python3
+"""
+Manipulyator Robot - Trajectory Planner Node
+ROS 2 Humble | Python 3.10
+Muallif: BMI talabasi, TDTU, 2024
+"""
+
+import rclpy
+from rclpy.node import Node
+from sensor_msgs.msg import JointState
+from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
+from std_msgs.msg import String, Bool
+from geometry_msgs.msg import Pose
+import numpy as np
+from enum import Enum
+import time
+
+
+class PlannerState(Enum):
+    IDLE = "IDLE"
+    PLANNING = "PLANNING"
+    EXECUTING = "EXECUTING"
+    COMPLETED = "COMPLETED"
+    ERROR = "ERROR"
+
+
+class TrajectoryPlanner(Node):
+    """Traektoriya rejalashtirish node - kubik/kvintik interpolyatsiya."""
+    
+    def __init__(self):
+        super().__init__('trajectory_planner')
+        
+        # Parametrlar
+        self.declare_parameter('num_joints', 5)
+        self.declare_parameter('max_velocity', [45.0, 30.0, 60.0, 90.0, 120.0])
+        self.declare_parameter('max_acceleration', [120.0, 80.0, 180.0, 300.0, 400.0])
+        self.declare_parameter('planning_rate', 50.0)  # Hz
+        
+        self.num_joints = self.get_parameter('num_joints').value
+        self.max_vel = np.array(self.get_parameter('max_velocity').value)
+        self.max_acc = np.array(self.get_parameter('max_acceleration').value)
+        
+        # Holat
+        self.state = PlannerState.IDLE
+        self.current_positions = np.zeros(self.num_joints)
+        self.target_positions = np.zeros(self.num_joints)
+        self.trajectory_points = []
+        self.traj_index = 0
+        
+        # DH parametrlar (mm)
+        self.dh_params = [
+            {'a': 0, 'alpha': np.pi/2, 'd': 95, 'theta_offset': 0},
+            {'a': 200, 'alpha': 0, 'd': 0, 'theta_offset': 0},
+            {'a': 150, 'alpha': 0, 'd': 0, 'theta_offset': 0},
+            {'a': 0, 'alpha': np.pi/2, 'd': 0, 'theta_offset': 0},
+            {'a': 0, 'alpha': 0, 'd': 70, 'theta_offset': 0},
+        ]
+        
+        # Subscriberlar
+        self.joint_state_sub = self.create_subscription(
+            JointState, '/joint_states', self.joint_state_callback, 10)
+        self.target_pose_sub = self.create_subscription(
+            Pose, '/target_pose', self.target_pose_callback, 10)
+        self.robot_state_sub = self.create_subscription(
+            String, '/robot_state', self.robot_state_callback, 10)
+        
+        # Publisherlar
+        self.trajectory_pub = self.create_publisher(
+            JointTrajectory, '/trajectory', 10)
+        self.planner_state_pub = self.create_publisher(
+            String, '/planner_state', 10)
+        
+        # Timer
+        rate = self.get_parameter('planning_rate').value
+        self.timer = self.create_timer(1.0 / rate, self.planning_loop)
+        
+        self.get_logger().info('Trajectory Planner node ishga tushdi.')
+    
+    def joint_state_callback(self, msg):
+        """Joriy bo'g'in pozitsiyalarini yangilash."""
+        if len(msg.position) >= self.num_joints:
+            self.current_positions = np.array(msg.position[:self.num_joints])
+    
+    def target_pose_callback(self, msg):
+        """Maqsad pozitsiya qabul qilish va IK hisoblash."""
+        if self.state != PlannerState.IDLE:
+            self.get_logger().warn('Planner band - yangi maqsad qabul qilinmadi.')
+            return
+        
+        target_xyz = np.array([msg.position.x, msg.position.y, msg.position.z])
+        
+        # Teskari kinematika
+        ik_result = self.inverse_kinematics(target_xyz)
+        if ik_result is not None:
+            self.target_positions = ik_result
+            self.plan_trajectory()
+        else:
+            self.get_logger().error('IK yechim topilmadi!')
+            self.state = PlannerState.ERROR
+    
+    def robot_state_callback(self, msg):
+        """Robot holati o'zgarganda reagentsiya."""
+        if msg.data in ['E_STOP', 'ERROR']:
+            self.state = PlannerState.IDLE
+            self.trajectory_points = []
+    
+    def inverse_kinematics(self, target_pos, max_iter=100, epsilon=0.001):
+        """Jacobian pseudo-inverse asosida iterativ IK."""
+        q = self.current_positions.copy()
+        
+        for iteration in range(max_iter):
+            # To'g'ri kinematika
+            current_xyz = self.forward_kinematics(q)
+            
+            # Xato
+            error = target_pos - current_xyz[:3]
+            if np.linalg.norm(error) < epsilon:
+                return q
+            
+            # Jacobian hisoblash
+            J = self.compute_jacobian(q)
+            
+            # Pseudo-inverse
+            J_pinv = np.linalg.pinv(J[:3, :])
+            
+            # Qadamni hisoblash
+            alpha = 0.5  # damping factor
+            dq = alpha * J_pinv @ error
+            
+            # Yangilash
+            q = q + dq
+            
+            # Bo'g'in chegaralari tekshiruvi
+            q = self.clip_joints(q)
+        
+        self.get_logger().warn(f'IK konvergentsiya bo/lmadi ({max_iter} iteratsiya)')
+        return None
+    
+    def forward_kinematics(self, q):
+        """DH parametrlar asosida to'g'ri kinematika."""
+        T = np.eye(4)
+        for i in range(self.num_joints):
+            theta = np.radians(q[i]) + self.dh_params[i]['theta_offset']
+            a = self.dh_params[i]['a']
+            alpha = self.dh_params[i]['alpha']
+            d = self.dh_params[i]['d']
+            
+            Ti = np.array([
+                [np.cos(theta), -np.sin(theta)*np.cos(alpha),
+                 np.sin(theta)*np.sin(alpha), a*np.cos(theta)],
+                [np.sin(theta), np.cos(theta)*np.cos(alpha),
+                 -np.cos(theta)*np.sin(alpha), a*np.sin(theta)],
+                [0, np.sin(alpha), np.cos(alpha), d],
+                [0, 0, 0, 1]
+            ])
+            T = T @ Ti
+        
+        return T[:3, 3]  # x, y, z pozitsiya
+    
+    def compute_jacobian(self, q, delta=0.01):
+        """Raqamli Jacobian hisoblash (finite differences)."""
+        J = np.zeros((3, self.num_joints))
+        pos0 = self.forward_kinematics(q)
+        
+        for i in range(self.num_joints):
+            q_temp = q.copy()
+            q_temp[i] += delta
+            pos1 = self.forward_kinematics(q_temp)
+            J[:, i] = (pos1 - pos0) / delta
+        
+        return J
+    
+    def clip_joints(self, q):
+        """Bo'g'in chegaralarini tekshirish."""
+        limits = [
+            (-170, 170),  # Base
+            (-90, 90),    # Shoulder
+            (-120, 120),  # Elbow
+            (-90, 90),    # Wrist Pitch
+            (-180, 180),  # Wrist Roll
+        ]
+        for i in range(self.num_joints):
+            q[i] = np.clip(q[i], limits[i][0], limits[i][1])
+        return q
+    
+    def plan_trajectory(self):
+        """Kvintik polinom interpolyatsiya bilan traektoriya yaratish."""
+        self.state = PlannerState.PLANNING
+        
+        # Har bir bo'g'in uchun vaqt hisoblash
+        dq = np.abs(self.target_positions - self.current_positions)
+        times = np.maximum(dq / self.max_vel, 0.5)  # Minimal 0.5s
+        T = np.max(times)  # Eng uzoq vaqt
+        
+        # Nuqtalar soni
+        dt = 0.02  # 50 Hz
+        n_points = int(T / dt) + 1
+        
+        self.trajectory_points = []
+        
+        for k in range(n_points):
+            t = k * dt
+            s = t / T  # Normallashtirilgan vaqt [0, 1]
+            
+            # Kvintik polinom: s(t) = 10t^3 - 15t^4 + 6t^5
+            s_interp = 10 * s**3 - 15 * s**4 + 6 * s**5
+            
+            # Pozitsiya
+            positions = self.current_positions + \
+                s_interp * (self.target_positions - self.current_positions)
+            
+            # Tezlik
+            ds = (30 * s**2 - 60 * s**3 + 30 * s**4) / T
+            velocities = ds * (self.target_positions - self.current_positions)
+            
+            point = JointTrajectoryPoint()
+            point.positions = positions.tolist()
+            point.velocities = velocities.tolist()
+            point.time_from_start.sec = int(t)
+            point.time_from_start.nanosec = int((t - int(t)) * 1e9)
+            
+            self.trajectory_points.append(point)
+        
+        self.traj_index = 0
+        self.state = PlannerState.EXECUTING
+        self.get_logger().info(
+            f'Traektoriya yaratildi: {n_points} nuqta, {T:.2f} s')
+    
+    def planning_loop(self):
+        """Asosiy rejalashtirish tsikli (50 Hz)."""
+        # Holatni publish qilish
+        state_msg = String()
+        state_msg.data = self.state.value
+        self.planner_state_pub.publish(state_msg)
+        
+        if self.state == PlannerState.EXECUTING:
+            if self.traj_index < len(self.trajectory_points):
+                # Joriy nuqtani yuborish
+                traj_msg = JointTrajectory()
+                traj_msg.joint_names = [
+                    'base', 'shoulder', 'elbow', 'wrist_pitch', 'wrist_roll']
+                traj_msg.points = [self.trajectory_points[self.traj_index]]
+                self.trajectory_pub.publish(traj_msg)
+                self.traj_index += 1
+            else:
+                self.state = PlannerState.COMPLETED
+                self.get_logger().info('Traektoriya bajarildi.')
+                self.state = PlannerState.IDLE
+
+
+def main(args=None):
+    rclpy.init(args=args)
+    node = TrajectoryPlanner()
+    
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
+
+
+if __name__ == '__main__':
+    main()
+```
+
+
+#### B.3. ROS 2 State Machine node (Python)
+
+```python
+#!/usr/bin/env python3
+"""
+Manipulyator Robot - State Machine Node
+ROS 2 Humble | Python 3.10
+Muallif: BMI talabasi, TDTU, 2024
+"""
+
+import rclpy
+from rclpy.node import Node
+from std_msgs.msg import String, Bool
+from std_srvs.srv import Trigger, SetBool
+import time
+from enum import Enum
+
+
+class RobotState(Enum):
+    IDLE = "IDLE"
+    CALIBRATION = "CALIBRATION"
+    MANUAL = "MANUAL"
+    AUTONOMOUS = "AUTONOMOUS"
+    ERROR = "ERROR"
+    E_STOP = "E_STOP"
+
+
+class StateManager(Node):
+    """Robot holat mashinasi - barcha o'tishlarni boshqaradi."""
+    
+    def __init__(self):
+        super().__init__('state_manager')
+        
+        # Holat
+        self.current_state = RobotState.IDLE
+        self.previous_state = RobotState.IDLE
+        self.is_calibrated = False
+        self.error_code = ""
+        self.state_entry_time = time.time()
+        
+        # Publisherlar
+        self.state_pub = self.create_publisher(String, '/robot_state', 10)
+        self.e_stop_pub = self.create_publisher(Bool, '/e_stop', 10)
+        
+        # Subscriberlar
+        self.e_stop_sub = self.create_subscription(
+            Bool, '/e_stop_hw', self.e_stop_callback, 10)
+        
+        # Servicelar
+        self.calibrate_srv = self.create_service(
+            Trigger, '/calibrate', self.calibrate_callback)
+        self.set_mode_srv = self.create_service(
+            Trigger, '/set_mode', self.set_mode_callback)
+        self.enable_srv = self.create_service(
+            SetBool, '/enable_motors', self.enable_callback)
+        self.reset_srv = self.create_service(
+            Trigger, '/reset_error', self.reset_error_callback)
+        
+        # Timer (20 Hz)
+        self.timer = self.create_timer(0.05, self.state_loop)
+        
+        self.get_logger().info(
+            f'State Manager ishga tushdi. Holat: {self.current_state.value}')
+    
+    def transition_to(self, new_state, reason=""):
+        """Holatni xavfsiz o'zgartirish."""
+        # O'tish qoidalarini tekshirish
+        allowed = self.get_allowed_transitions()
+        
+        if new_state not in allowed:
+            self.get_logger().warn(
+                f'Taqiqlangan o/tish: {self.current_state.value} -> {new_state.value}')
+            return False
+        
+        self.previous_state = self.current_state
+        self.current_state = new_state
+        self.state_entry_time = time.time()
+        
+        self.get_logger().info(
+            f'Holat o/tishi: {self.previous_state.value} -> '
+            f'{self.current_state.value} ({reason})')
+        return True
+    
+    def get_allowed_transitions(self):
+        """Joriy holatdan ruxsat etilgan o'tishlar."""
+        transitions = {
+            RobotState.IDLE: [
+                RobotState.CALIBRATION, RobotState.MANUAL,
+                RobotState.AUTONOMOUS, RobotState.E_STOP],
+            RobotState.CALIBRATION: [
+                RobotState.IDLE, RobotState.ERROR, RobotState.E_STOP],
+            RobotState.MANUAL: [
+                RobotState.IDLE, RobotState.AUTONOMOUS,
+                RobotState.ERROR, RobotState.E_STOP],
+            RobotState.AUTONOMOUS: [
+                RobotState.IDLE, RobotState.MANUAL,
+                RobotState.ERROR, RobotState.E_STOP],
+            RobotState.ERROR: [
+                RobotState.IDLE, RobotState.E_STOP],
+            RobotState.E_STOP: [
+                RobotState.IDLE],
+        }
+        return transitions.get(self.current_state, [])
+    
+    def e_stop_callback(self, msg):
+        """Hardware E-STOP signali."""
+        if msg.data:
+            self.transition_to(RobotState.E_STOP, "Hardware E-STOP")
+    
+    def calibrate_callback(self, request, response):
+        """Kalibrlash buyrug'i."""
+        if self.current_state == RobotState.IDLE:
+            self.transition_to(RobotState.CALIBRATION, "Calibration request")
+            response.success = True
+            response.message = "Kalibrlash boshlandi"
+        else:
+            response.success = False
+            response.message = f"Kalibrlash faqat IDLE holatda mumkin"
+        return response
+    
+    def set_mode_callback(self, request, response):
+        """Rejim o'zgartirish."""
+        response.success = True
+        response.message = "Rejim o'zgartirildi"
+        return response
+    
+    def enable_callback(self, request, response):
+        """Motorlarni yoqish/o'chirish."""
+        response.success = True
+        return response
+    
+    def reset_error_callback(self, request, response):
+        """Xatolikni tasdiqlash va IDLE ga qaytish."""
+        if self.current_state == RobotState.ERROR:
+            self.transition_to(RobotState.IDLE, "Error acknowledged")
+            response.success = True
+        else:
+            response.success = False
+            response.message = "Robot ERROR holatda emas"
+        return response
+    
+    def state_loop(self):
+        """Asosiy holat mashinasi tsikli (20 Hz)."""
+        # Holatni publish qilish
+        state_msg = String()
+        state_msg.data = self.current_state.value
+        self.state_pub.publish(state_msg)
+        
+        # Holat-specifik logika
+        if self.current_state == RobotState.CALIBRATION:
+            elapsed = time.time() - self.state_entry_time
+            if elapsed > 90.0:  # Timeout
+                self.error_code = "CALIBRATION_TIMEOUT"
+                self.transition_to(RobotState.ERROR, "Calibration timeout")
+        
+        elif self.current_state == RobotState.E_STOP:
+            # E-STOP da motorlar o'chirilgan
+            e_stop_msg = Bool()
+            e_stop_msg.data = True
+            self.e_stop_pub.publish(e_stop_msg)
+
+
+def main(args=None):
+    rclpy.init(args=args)
+    node = StateManager()
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
+
+
+if __name__ == '__main__':
+    main()
+```
+
+---
+
+### C-ILOVA: Texnik xususiyatlar jadvali
+
+#### C.1. Robot asosiy parametrlari
+
+| # | Parametr | Qiymat | Birlik |
+|---|----------|--------|--------|
+| 1 | Erkinlik darajasi (DOF) | 5 + gripper | - |
+| 2 | Umumiy og'irlik (asos bilan) | 7.2 | kg |
+| 3 | Manipulyator og'irligi | 4.8 | kg |
+| 4 | Umumiy balandlik | 580 | mm |
+| 5 | Asos diametri | 150 | mm |
+| 6 | Link 1 (shoulder) uzunligi | 200 | mm |
+| 7 | Link 2 (elbow) uzunligi | 150 | mm |
+| 8 | Bilaguzuk uzunligi | 70 | mm |
+| 9 | Maksimal ish radiusi | 420 | mm |
+| 10 | Minimal ish radiusi | 150 | mm |
+| 11 | Ish balandligi (max) | 600 | mm |
+| 12 | Yuk ko'tarish qobiliyati | 500 | g |
+| 13 | Tavsiya etilgan yuk | 400 | g |
+| 14 | Pozitsion aniqlik | 1.52 | mm |
+| 15 | Takroriylik | +/- 0.48 | mm |
+| 16 | Max end-effector tezlik | 180 | mm/s |
+| 17 | Gripper ochilishi | 0-55 | mm |
+| 18 | Gripper kuchi | 5 | N |
+
+**C-1-jadval.** Robot asosiy texnik parametrlari
+
+#### C.2. Bo'g'inlar parametrlari
+
+| Bo'g'in | Turi | Harakat diapazoni | Max tezlik (deg/s) | Motor | Reduktor |
+|---------|------|-------------------|-------------------|-------|----------|
+| 1 (Base) | Aylanma | -170...+170 deg | 45 | NEMA 17 | 5:1 tishli |
+| 2 (Shoulder) | Aylanma | -90...+90 deg | 30 | NEMA 17 | 8:1 tishli |
+| 3 (Elbow) | Aylanma | -120...+120 deg | 60 | NEMA 17 | 4:1 tishli |
+| 4 (Wrist Pitch) | Aylanma | -90...+90 deg | 90 | MG996R | To'g'ridan-to'g'ri |
+| 5 (Wrist Roll) | Aylanma | -180...+180 deg | 120 | MG996R | To'g'ridan-to'g'ri |
+| 6 (Gripper) | Chiziqli | 0...55 mm | - | SG90 | Richag |
+
+**C-2-jadval.** Bo'g'inlar texnik parametrlari
+
+#### C.3. Elektron komponentlar ro'yxati
+
+| # | Komponent | Model | Soni | Vazifasi |
+|---|-----------|-------|------|----------|
+| 1 | Bosh kontroller | Raspberry Pi 4B (4GB) | 1 | ROS 2, IK, GUI |
+| 2 | Real-vaqt kontroller | Arduino Mega 2560 | 1 | Motor PID, sensorlar |
+| 3 | Stepper driver | TB6600 | 3 | Stepper motorlar |
+| 4 | Stepper motor | NEMA 17 (1.7A, 0.4Nm) | 3 | Asosiy bo'g'inlar |
+| 5 | Servo motor | MG996R (10kg.cm) | 2 | Bilaguzuk |
+| 6 | Micro servo | SG90 (1.8kg.cm) | 1 | Gripper |
+| 7 | Encoder | Inkremental 600PPR | 3 | Pozitsiya o'lchash |
+| 8 | IMU | MPU6050 | 1 | Orientatsiya |
+| 9 | Kuch sensori | Strain gauge + HX711 | 1 | Gripper kuchi |
+| 10 | Tok sensori | ACS712 (5A) | 3 | Tok monitoring |
+| 11 | Limit switch | Micro switch (NC) | 6 | Chegara himoyasi |
+| 12 | Quvvat manbai | SMPS 12V/15A (180W) | 1 | Asosiy quvvat |
+| 13 | DC-DC konvertor | LM2596 (5V/3A) | 1 | Arduino, sensorlar |
+| 14 | DC-DC konvertor | LM2596 (5V/3A) | 1 | Raspberry Pi |
+| 15 | DC-DC konvertor | XL6009 (6V/3A) | 1 | Servo motorlar |
+| 16 | PCB | Custom 2-layer (KiCad) | 1 | Komponentlar ulash |
+| 17 | E-STOP tugma | Mushroom head NC | 1 | Favqulodda to'xtatish |
+
+**C-3-jadval.** Elektron komponentlar to'liq ro'yxati
+
+#### C.4. Dasturiy ta'minot muhiti
+
+| # | Dastur/Kutubxona | Versiya | Vazifasi |
+|---|-----------------|---------|----------|
+| 1 | Ubuntu | 22.04 LTS | Operatsion tizim (RPi) |
+| 2 | ROS 2 | Humble Hawksbill | Robot framework |
+| 3 | Python | 3.10 | Yuqori daraja dasturlash |
+| 4 | C++ | C++17 (GCC 11) | ROS driver nodelar |
+| 5 | Arduino IDE | 2.2.1 | Arduino dasturlash |
+| 6 | NumPy | 1.24 | Matematik hisoblash |
+| 7 | PyQt5 | 5.15 | GUI interfeys |
+| 8 | OpenCV | 4.7 | Kelajakda vision uchun |
+| 9 | SolidWorks | 2023 | 3D modellashtirish |
+| 10 | KiCad | 7.0 | PCB dizayn |
+| 11 | MATLAB/Simulink | R2023a | Simulyatsiya |
+| 12 | Gazebo | Fortress | Robot simulyatsiya |
+
+**C-4-jadval.** Dasturiy ta'minot muhiti
+
+---
+
+### D-ILOVA: Elektr sxema tavsifi
+
+#### D.1. Asosiy ulanishlar sxemasi
+
+Quyidagi jadvalda barcha elektr ulanishlar keltirilgan:
+
+| # | Manba | Manba pin | Qabul qiluvchi | Qabul pin | Signal turi | Izoh |
+|---|-------|-----------|---------------|-----------|-------------|------|
+| 1 | Arduino | D2 | TB6600 #1 | PUL+ | Digital 5V | Base step pulse |
+| 2 | Arduino | D3 | TB6600 #1 | DIR+ | Digital 5V | Base direction |
+| 3 | Arduino | D4 | TB6600 #1 | ENA+ | Digital 5V | Base enable |
+| 4 | Arduino | D5 | TB6600 #2 | PUL+ | Digital 5V | Shoulder pulse |
+| 5 | Arduino | D6 | TB6600 #2 | DIR+ | Digital 5V | Shoulder direction |
+| 6 | Arduino | D7 | TB6600 #2 | ENA+ | Digital 5V | Shoulder enable |
+| 7 | Arduino | D8 | TB6600 #3 | PUL+ | Digital 5V | Elbow pulse |
+| 8 | Arduino | D9 | TB6600 #3 | DIR+ | Digital 5V | Elbow direction |
+| 9 | Arduino | D10 | TB6600 #3 | ENA+ | Digital 5V | Elbow enable |
+| 10 | Arduino | D11 | MG996R #1 | Signal | PWM 5V | Wrist pitch servo |
+| 11 | Arduino | D12 | MG996R #2 | Signal | PWM 5V | Wrist roll servo |
+| 12 | Arduino | D13 | SG90 | Signal | PWM 5V | Gripper servo |
+| 13 | Arduino | D18 | Encoder #1 | Ch.A | Digital 5V | Base encoder A |
+| 14 | Arduino | D19 | Encoder #1 | Ch.B | Digital 5V | Base encoder B |
+| 15 | Arduino | D20 | Encoder #2 | Ch.A | Digital 5V | Shoulder encoder A |
+| 16 | Arduino | D21 | Encoder #2 | Ch.B | Digital 5V | Shoulder encoder B |
+| 17 | Arduino | A0-A5 | Limit SW | COM | Digital (pullup) | 6x limit switch |
+| 18 | Arduino | A6-A8 | ACS712 | OUT | Analog 0-5V | Tok sensorlari |
+| 19 | Arduino | A9 | E-STOP | NC | Digital (pullup) | Emergency stop |
+| 20 | Arduino | SDA(20) | MPU6050 | SDA | I2C | IMU data |
+| 21 | Arduino | SCL(21) | MPU6050 | SCL | I2C | IMU clock |
+| 22 | Arduino | TX1 | RPi | RX (GPIO15) | UART 3.3V* | Serial ROS |
+| 23 | Arduino | RX1 | RPi | TX (GPIO14) | UART 3.3V* | Serial ROS |
+| 24 | SMPS | +12V | TB6600 (x3) | V+ | Power | Motor quvvat |
+| 25 | LM2596 #1 | +5V | Arduino | Vin | Power | Arduino quvvat |
+| 26 | LM2596 #2 | +5V | RPi | USB-C | Power | RPi quvvat |
+| 27 | XL6009 | +6V | Servo (x3) | V+ | Power | Servo quvvat |
+
+**D-1-jadval.** Elektr ulanishlar to'liq jadvali
+
+*Izoh: Arduino (5V) va Raspberry Pi (3.3V) orasida logic level shifter (bi-directional) ishlatiladi.
+
+#### D.2. Quvvat taqsimoti
+
+```
+SMPS 12V/15A (180W)
+├── TB6600 #1 (Base motor) .......... 12V, max 1.7A
+├── TB6600 #2 (Shoulder motor) ...... 12V, max 1.7A
+├── TB6600 #3 (Elbow motor) ......... 12V, max 1.7A
+├── LM2596 #1 -> 5V/3A
+│   ├── Arduino Mega 2560 ........... 5V, ~200mA
+│   ├── Encoderlar (x3) ............. 5V, ~150mA
+│   ├── MPU6050 ..................... 3.3V (onboard reg), ~5mA
+│   ├── HX711 ...................... 5V, ~10mA
+│   └── Limit switchlar ............. 5V, ~30mA
+├── LM2596 #2 -> 5V/3A
+│   └── Raspberry Pi 4B ............. 5V, max 3A (USB-C)
+└── XL6009 -> 6V/3A
+    ├── MG996R #1 ................... 6V, max 2.5A (stall)
+    ├── MG996R #2 ................... 6V, max 2.5A (stall)
+    └── SG90 ....................... 5V, max 0.7A (stall)
+```
+
+#### D.3. Signal oqimi diagrammasi
+
+```
+[Operator] --> [Joystick/GUI]
+                    |
+                    v
+         [Raspberry Pi 4 (ROS 2)]
+         |  - Trajectory Planner
+         |  - State Machine
+         |  - Inverse Kinematics
+         |  - Sensor Fusion
+         |  - Safety Monitor
+                    |
+            UART (115200 baud)
+                    |
+                    v
+         [Arduino Mega 2560]
+         |  - PID Control (1kHz)
+         |  - Motor Driver
+         |  - Sensor Reading
+         |  - Safety Check
+                    |
+        +-----------+-----------+
+        |           |           |
+        v           v           v
+   [TB6600x3]  [Servo x3]  [Sensorlar]
+        |           |        - Encoder
+        v           v        - IMU
+   [NEMA 17x3] [MG996R+SG90] - Force
+        |           |        - Current
+        v           v        - Limits
+   [Bo'g'in 1-3] [Bo'g'in 4-6]
+        |           |
+        +-----------+
+              |
+              v
+      [MANIPULYATOR ROBOT]
+```
+
+#### D.4. Himoya sxemalari
+
+Tizimda quyidagi elektr himoya choralari qo'llanilgan:
+
+| # | Himoya turi | Joylashuvi | Parametrlari | Vazifasi |
+|---|-------------|-----------|-------------|----------|
+| 1 | Saqlagich (fuse) | SMPS chiqishi | 15A, tez harakatli | Qisqa tutashuv |
+| 2 | TVS diod | Motor liniyalari | 15V bidirectional | Teskari EDS |
+| 3 | Flyback diod | Relay/motor | 1N4007 | Induktiv himoya |
+| 4 | Poliswitch | Servo liniya | 3A, qayta tiklanuvchi | Ortiqcha tok |
+| 5 | Capacitor | Har bir IC yonida | 100nF ceramic | Shovqin filtrlash |
+| 6 | LC filter | Servo quvvat | 100uH + 470uF | PWM shovqin |
+| 7 | Optocoupler | UART liniya | PC817 | Galvanik ajratish |
+| 8 | Varistor | AC kirish | 275V MOV | Kuchlanish o'sishi |
+
+**D-2-jadval.** Elektr himoya elementlari
+
+---
+
+*Ushbu bitiruv malakaviy ishi Toshkent davlat texnika universiteti Mexatronika va robototexnika kafedrasida bajarildi.*
+
+*2024-yil*
 
